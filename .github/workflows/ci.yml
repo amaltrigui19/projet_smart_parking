@@ -102,6 +102,16 @@ jobs:
           --build-context frontend=frontend
           middleware
 
+      # "construction" is the stage docker-compose.yml actually builds (no --target there,
+      # so it uses the default final stage, which depends on "construction"). war-precompile
+      # above never exercises it, so a regression in that stage (wrong JDK/Maven image,
+      # Mockito/Byte Buddy incompatible with it, etc. - see PR #35) can reach main unnoticed
+      # even though every other check here is green. This only needs to compile and run the
+      # tests again inside Docker with the image pinned in the Dockerfile; it does not need
+      # to produce or boot a runnable image.
+      - name: Build the "construction" stage (same path as docker compose up --build)
+        run: docker build --target construction middleware
+
       # WildFly serves the two PWAs (ROOT.war, built from frontend/) next to api.war.
       - name: Check that WildFly serves the frontend
         run: |
