@@ -8,7 +8,8 @@
 #
 # Steps: write the image in .env (so a later manual "docker compose up -d" keeps the same image),
 # pull it, restart the containers whose image or configuration changed, reload Nginx
-# (nginx.conf and the frontend are mounted from the Git checkout), then wait until /api/health answers.
+# (nginx.conf is mounted from the Git checkout; the frontend is inside the WildFly image),
+# then wait until /api/health answers.
 set -euo pipefail
 
 IMAGE="${1:?usage: deploy.sh <image:tag>}"
@@ -56,7 +57,7 @@ docker compose pull --quiet wildfly
 echo "==> Starting the containers"
 docker compose up -d --no-build
 
-echo "==> Reloading Nginx (configuration and frontend come from the Git checkout)"
+echo "==> Reloading Nginx (configuration comes from the Git checkout)"
 docker compose exec -T nginx nginx -t -q
 docker compose exec -T nginx nginx -s reload
 

@@ -12,7 +12,7 @@ name: smartparking
 
 services:
 
-  # Reverse proxy HTTPS : sert les deux frontends et transmet /api à WildFly
+  # Reverse proxy HTTPS : certificat, HSTS, chiffrements ; transmet tout à WildFly (frontend et API)
   nginx:
     image: nginx:1.31-alpine
     restart: unless-stopped
@@ -23,7 +23,6 @@ services:
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./certs:/etc/nginx/certs:ro
       - ./certbot-www:/var/www/certbot:ro
-      - ../frontend:/usr/share/nginx/html:ro
     depends_on:
       - wildfly
 
@@ -62,7 +61,8 @@ services:
       timeout: 5s
       retries: 5
 
-  # Serveur d'application Jakarta EE : api.war (API REST + module IAM), GET /api/health
+  # Serveur d'application Jakarta EE : api.war (API REST + module IAM, GET /api/health)
+  # et ROOT.war (front office sous /, back office sous /admin/)
   wildfly:
     # Sur la VM : image construite par GitHub Actions et téléchargée depuis GHCR (WILDFLY_IMAGE est
     # écrit dans .env par scripts/deploy.sh). En local : non défini, « docker compose up -d --build » la construit.
