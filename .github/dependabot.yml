@@ -12,6 +12,16 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    ignore:
+      # The "maven" image tag encodes the JDK version (e.g. 3.9.16-eclipse-temurin-21).
+      # Docker tags are not real semver, so Dependabot does not reliably flag a JDK bump
+      # (e.g. ...-temurin-21 -> ...-temurin-26) as major: it auto-merged #35 on green CI,
+      # even though the CI's docker job never actually builds the "construction" stage
+      # (see ci.yml) and so never ran the tests on the new JDK. Only patch-level bumps of
+      # the pinned Maven/JDK combo are allowed through; any JDK version change needs a
+      # human to update middleware/Dockerfile and ci.yml together.
+      - dependency-name: "maven"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # Nginx, MongoDB, Mosquitto (server/docker-compose.yml)
   - package-ecosystem: docker-compose
