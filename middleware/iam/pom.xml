@@ -26,7 +26,7 @@
         <dependency>
             <groupId>com.nimbusds</groupId>
             <artifactId>nimbus-jose-jwt</artifactId>
-            <version>10.10</version>
+            <version>10.11</version>
         </dependency>
 
         <!-- Argon2id (hachage des mots de passe) : Bouncy Castle, en Java pur (pas de bibliothèque native dans Docker).
@@ -55,7 +55,7 @@
         <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-junit-jupiter</artifactId>
-            <version>5.24.0</version>
+            <version>5.25.0</version>
             <scope>test</scope>
         </dependency>
         <!-- Implémentation de JSON-P pour les tests (WildFly fournit la sienne à l'exécution) -->
