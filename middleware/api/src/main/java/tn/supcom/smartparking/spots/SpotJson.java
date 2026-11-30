@@ -7,6 +7,7 @@ import jakarta.json.JsonObjectBuilder;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import tn.supcom.smartparking.core.model.Event;
 import tn.supcom.smartparking.core.model.ForbiddenZone;
 import tn.supcom.smartparking.core.model.Parking;
 import tn.supcom.smartparking.core.model.PlanRect;
@@ -105,6 +106,24 @@ final class SpotJson {
                 .add("state", e.state().value());
         addDate(b, "since", e.since());
         return b.build().toString();
+    }
+
+    /**
+     * WebSocket message for the operators (contract §2.6):
+     * {"type": "event", "event": {"id", "type", "spots", "zone" (forbidden zone only), "start"}}.
+     */
+    static String anomaly(Event e) {
+        JsonArrayBuilder spots = Json.createArrayBuilder();
+        e.spotIds().forEach(spots::add);
+        JsonObjectBuilder event = Json.createObjectBuilder()
+                .add("id", e.id())
+                .add("type", e.type().value())
+                .add("spots", spots);
+        if (e.zone() != null) {
+            event.add("zone", e.zone());
+        }
+        addDate(event, "start", e.start());
+        return Json.createObjectBuilder().add("type", "event").add("event", event).build().toString();
     }
 
     private static void addDate(JsonObjectBuilder b, String name, Instant value) {

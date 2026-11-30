@@ -23,6 +23,12 @@
             <version>5.15.0</version>
         </dependency>
 
+        <!-- Client MQTT Eclipse Paho (MQTT 3.1.1). WildFly ne le fournit pas : il est embarqué dans api.war. -->
+        <dependency>
+            <groupId>org.eclipse.paho</groupId>
+            <artifactId>org.eclipse.paho.client.mqttv3</artifactId>
+            <version>1.2.5</version>
+        </dependency>
         <!-- Tests unitaires (JUnit 5), non embarqués dans api.war -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

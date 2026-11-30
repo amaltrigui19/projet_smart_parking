@@ -299,7 +299,7 @@ Erreurs : `401 invalid_credentials` (même message que l'email ou le mot de pass
 
 **WebSocket `/api/ws/spots?token=<jwt>`** : format défini en 1.4. Il envoie aussi l'état `reserved`.
 
-> **Proposition d'ajout (à valider par Eya)** : les exploitants reçoivent en plus, sur le même WebSocket, des messages avec un champ `type`. Un message **sans** `type` reste un changement de place (format de 1.4, inchangé).
+> **Ajout validé par Eya (sprint 5)** ; le message `event` est envoyé depuis le sprint 5, `pi_status` le sera avec la réception du statut du Pi : les exploitants reçoivent en plus, sur le même WebSocket, des messages avec un champ `type`. Un message **sans** `type` reste un changement de place (format de 1.4, inchangé).
 >
 > ```json
 > { "type": "event", "event": { "id": "evt_8f3a", "type": "straddling", "spots": ["A3", "A4"], "start": "2026-11-20T10:02:11Z" } }

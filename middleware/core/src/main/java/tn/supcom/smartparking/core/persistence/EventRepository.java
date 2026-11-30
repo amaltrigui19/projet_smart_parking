@@ -18,6 +18,12 @@ public interface EventRepository {
     Optional<Event> findById(String id);
 
     /**
+     * true if this anomaly is already saved: same parking, type, spots, zone and start. Used to ignore a
+     * Pi message delivered twice (MQTT QoS 1).
+     */
+    boolean exists(String parkingId, EventType type, List<String> spotIds, String zone, Instant start);
+
+    /**
      * Newest first (GET /api/evenements). Each null filter is ignored.
      *
      * @param from  start included
