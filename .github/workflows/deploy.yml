@@ -2,10 +2,10 @@
 # and deploy it on the VM over SSH. Can also be started by hand (Actions → Deploy → Run workflow).
 #
 # Required secrets (Settings → Secrets and variables → Actions), see server/README.md (CI/CD):
-#   VM_HOST              smartparking-supcom.duckdns.org
+#   VM_HOST              smartparking-supcom.mooo.com
 #   VM_USER              ubuntu
 #   VM_SSH_KEY           private key allowed to log in to the VM (dedicated deploy key)
-#   VM_SSH_KNOWN_HOSTS   output of `ssh-keyscan -t ed25519 smartparking-supcom.duckdns.org`
+#   VM_SSH_KNOWN_HOSTS   output of `ssh-keyscan -t ed25519 smartparking-supcom.mooo.com`
 
 name: Deploy
 
@@ -98,7 +98,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment:
       name: production
-      url: https://smartparking-supcom.duckdns.org
+      url: https://smartparking-supcom.mooo.com
     permissions:
       contents: read
       packages: read
@@ -133,7 +133,7 @@ jobs:
                   && bash server/scripts/deploy.sh '$IMAGE'"
 
       - name: Check the public site
-        run: curl --fail --silent --show-error --retry 5 --retry-delay 10 --retry-all-errors https://smartparking-supcom.duckdns.org/api/health
+        run: curl --fail --silent --show-error --retry 5 --retry-delay 10 --retry-all-errors https://smartparking-supcom.mooo.com/api/health
 
       - name: Remove the SSH key
         if: always()
