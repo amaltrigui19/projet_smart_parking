@@ -80,6 +80,11 @@ services:
       MONGO_PASSWORD: ${MONGO_PASSWORD}
       MQTT_HOST: mqtt
       MQTT_PASSWORD_SERVER: ${MQTT_PASSWORD_SERVER}
+      # Réception MQTT (sprint 5) : WildFly joint le broker sous le nom « mqtt », mais le certificat
+      # de la VM (Let's Encrypt) ne contient que le domaine : c'est ce nom qui est vérifié.
+      # La CA locale (certs/ca.pem, si elle existe) est acceptée en plus des autorités de Java.
+      MQTT_TLS_HOSTNAME: ${DOMAIN:-localhost}
+      MQTT_TLS_CA_FILE: /opt/smartparking/certs/ca.pem
       # JWT (contrat §2.2) : dossier des clés <kid>.pem créées par scripts/generate-jwt-keys.sh.
       # L'IAM signe avec la plus récente et publie toutes les clés publiques sur /.well-known/jwks.json.
       JWT_KEYS_DIR: /opt/smartparking/jwt/keys
@@ -89,6 +94,8 @@ services:
     volumes:
       # Dossier jwt/ (ignoré par Git)
       - ./jwt:/opt/smartparking/jwt:ro
+      # Certificats (ignorés par Git) : ca.pem pour vérifier le broker MQTT
+      - ./certs:/opt/smartparking/certs:ro
     depends_on:
       - mongo
       - mqtt

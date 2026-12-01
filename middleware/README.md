@@ -298,3 +298,42 @@ curl -s -X PUT https://localhost/api/spots/A2/state -H "Authorization: Bearer $J
      -H 'Content-Type: application/json' -d '{"state":"occupied"}' --cacert server/certs/ca.pem
 # le plan ouvert dans la PWA (abonné à /api/ws/spots) passe A2 en « occupée » sans recharger
 ```
+
+## Réception MQTT des anomalies (sprint 5, Lun-Mar, Eya)
+
+Le serveur s'abonne au broker Mosquitto et enregistre les anomalies envoyées par le Pi sur `parking/P1/events` (contrat §5.1).
+
+| Élément | Rôle |
+|---|---|
+| `core/mqtt/MqttSubscriber` | Connexion unique au broker (TLS 8883, compte `server`, contrat §5.3), lancée au démarrage de WildFly. S'abonne (QoS 1) au filtre de chaque `MqttMessageHandler`. Reconnexion automatique ; nouvel essai toutes les 10 s si le broker n'est pas encore prêt. |
+| `core/mqtt/MqttMessageHandler` | Point d'extension : pour lire un autre topic (état des places `parking/P1/spots/+`), il suffit d'ajouter un bean qui implémente cette interface. |
+| `core/events/AnomalyMessageParser` | Lit `{"type":"straddling","spots":["A3","A4"],"ts":"..."}` ou `{"type":"forbidden_zone","zone":"allee1","ts":"..."}`. `ts` absent : heure de réception. `overstay` et `unauthorized_special_spot` sont refusés (calculés par le serveur). |
+| `core/events/AnomalyManager` | Vérifie que les places / la zone existent dans le parking, ignore un message reçu deux fois (même type, places, zone et `ts` : QoS 1), enregistre dans `events` (`source: "pi"`, `handled: false`), puis déclenche l'événement CDI `AnomalyDetected`. |
+| `api/spots/SpotBroadcaster` | Envoie l'anomalie aux **exploitants seulement** sur `/api/ws/spots` : `{"type":"event","event":{"id","type","spots","zone"?,"start"}}` (proposition du contrat §2.6, validée). Les conducteurs ne la reçoivent pas. |
+
+Un message invalide est journalisé (`Anomaly message rejected (…)`) et ignoré : la connexion reste ouverte.
+
+Variables d'environnement de WildFly (`server/docker-compose.yml`) :
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `MQTT_HOST`, `MQTT_PORT` | `mqtt`, `8883` | Broker |
+| `MQTT_USER`, `MQTT_PASSWORD_SERVER` | `server`, — | Compte du serveur ; sans mot de passe, pas de connexion (avertissement au démarrage) |
+| `MQTT_TLS_CA_FILE` | `/opt/smartparking/certs/ca.pem` | CA locale acceptée **en plus** des autorités de Java (ignorée si le fichier n'existe pas, cas de Let's Encrypt sur la VM) |
+| `MQTT_TLS_HOSTNAME` | `${DOMAIN}` dans compose | Nom vérifié dans le certificat du broker (WildFly le joint sous le nom `mqtt`, mais le certificat de la VM ne contient que le domaine) |
+| `MQTT_ENABLED` | `true` | `false` : pas de connexion au broker |
+
+Démo (pile lancée, mot de passe du Pi dans `$MDP_PI`) :
+
+```bash
+cd server
+docker compose exec mqtt mosquitto_pub -h localhost -p 8883 --cafile /mosquitto/certs/ca.pem \
+  -u pi -P "$MDP_PI" -q 1 -t parking/P1/events \
+  -m '{"type":"straddling","spots":["A3","A4"],"ts":"2026-11-30T10:02:11Z"}'
+docker compose logs wildfly | grep Anomaly       # Anomaly evt_… (straddling) saved
+# le tableau de bord exploitant (abonné à /api/ws/spots) reçoit {"type":"event", ...}
+```
+
+Vérifié le 28 novembre 2026 sur une pile Docker isolée (mqtt, mongo, wildfly) : connexion TLS avec vérification du nom, 2 anomalies enregistrées, doublon ignoré, place inconnue / `overstay` / JSON invalide refusés, message WebSocket reçu par l'exploitant et pas par le conducteur.
+
+Tests : `core/events/AnomalyMessageParserTest`, `core/events/AnomalyManagerTest` (dépôts en mémoire), `core/mqtt/MqttSubscriberTest` (routage par topic, nom du certificat).

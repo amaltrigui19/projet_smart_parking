@@ -63,6 +63,17 @@ public class MongoEventRepository implements EventRepository {
     }
 
     @Override
+    public boolean exists(String parkingId, EventType type, List<String> spotIds, String zone, Instant start) {
+        Bson filter = Filters.and(
+                Filters.eq("parking", parkingId),
+                Filters.eq("type", type.value()),
+                Filters.eq("spots", spotIds == null ? List.of() : spotIds),
+                Filters.eq("zone", zone),
+                Filters.eq("start", Date.from(start)));
+        return collection().find(filter).limit(1).first() != null;
+    }
+
+    @Override
     public List<Event> list(Boolean handled, EventType type, Instant from, Instant to, int limit) {
         List<Bson> filters = new ArrayList<>();
         if (handled != null) filters.add(Filters.eq("handled", handled));
