@@ -283,7 +283,7 @@ Contrat §1.4 et §2.6 (noms anglais).
 | `GET /api/spots` | connecté | `200` `{parking, ts, summary {total, free, occupied, reserved}, spots [{id, type, state, since, max_duration_min}]}` |
 | `GET /api/spots/{id}` | connecté | `200` avec les mêmes champs + `overdue` ; pour l'opérateur, `lock` (`null` jusqu'au guidage, sprint 7) ; `404 not_found` |
 | `WS /api/ws/spots?token=<jwt>` | connecté | Un message `{"spot", "state", "since"}` à chaque changement ; sans jeton valide, connexion fermée avec le code `1008` |
-| `PUT /api/spots/{id}/state` | OPERATOR | **Simulation seulement** (`SMARTPARKING_SIMULATION=true`) : corps `{"state": "occupied"}`, joue le rôle du Pi pour la démo. Sinon `404`. Remplacée par la réception MQTT au sprint 5 |
+| `PUT /api/spots/{id}/state` | OPERATOR | **Simulation seulement** (`SMARTPARKING_SIMULATION=true`) : corps `{"state": "occupied"}`, joue le rôle du Pi pour la démo. Sinon `404`. Le Pi passe maintenant par MQTT (voir plus bas) |
 
 - `core/spots/SpotManager` : toute la logique. Une place `free` avec une réservation ouverte est renvoyée `reserved` (jamais stocké : le Pi ne connaît que `free` et `occupied`). `overdue` = occupée depuis plus de `max_duration_min`.
 - Chaque changement d'état déclenche l'événement CDI `SpotStateChanged`, que `api/spots/SpotBroadcaster` envoie à toutes les connexions WebSocket ouvertes. Au sprint 5, la réception MQTT n'aura qu'à appeler `SpotManager.updateState`.
@@ -337,3 +337,26 @@ docker compose logs wildfly | grep Anomaly       # Anomaly evt_… (straddling) 
 Vérifié le 28 novembre 2026 sur une pile Docker isolée (mqtt, mongo, wildfly) : connexion TLS avec vérification du nom, 2 anomalies enregistrées, doublon ignoré, place inconnue / `overstay` / JSON invalide refusés, message WebSocket reçu par l'exploitant et pas par le conducteur.
 
 Tests : `core/events/AnomalyMessageParserTest`, `core/events/AnomalyManagerTest` (dépôts en mémoire), `core/mqtt/MqttSubscriberTest` (routage par topic, nom du certificat).
+
+## Réception MQTT de l'état des places (sprint 5, Lun-Mar, Maissa)
+
+Le serveur s'abonne à `parking/P1/spots/+` (contrat §5.1) : `{"spot":"A3","state":"occupied","since":"2026-11-20T10:02:11Z"}`, envoyé par le Pi en retain et QoS 1.
+
+| Élément | Rôle |
+|---|---|
+| `core/spots/SpotStateHandler` | Bean `MqttMessageHandler` (trouvé par `MqttSubscriber`, sans modification de celui-ci). Vérifie que l'id du topic est égal au champ `spot`, que `state` vaut `free` ou `occupied`, et lit `since` (absent ou mal formé : heure de réception). Puis appelle `SpotManager.updateState`, qui écrit dans `places` et déclenche `SpotStateChanged` → WebSocket `/api/ws/spots`. |
+
+- **Idempotence** : si l'état reçu est celui déjà stocké (message retain renvoyé à chaque reconnexion, doublon QoS 1), rien n'est écrit ni diffusé, et le `since` stocké est gardé (règle « ventouse »).
+- **`reserved`** n'est jamais stocké ni accepté du Pi : MongoDB garde l'état physique (`free` / `occupied`), et `SpotManager` affiche `reserved` pour une place libre avec une réservation ouverte. Un `free` reçu sur une place réservée est donc diffusé comme `reserved`.
+- Message invalide (JSON, `state` inconnu, topic et `spot` différents) ou place inconnue : journalisé (`Spot state message rejected (…)`) et ignoré ; la connexion reste ouverte.
+- La route de simulation `PUT /api/spots/{id}/state` reste disponible pour la démo sans broker.
+
+Démo (pile lancée, depuis la racine du dépôt) : `mosquitto_pub` tourne dans le conteneur `mqtt`, avec le compte `pi` ; le mot de passe n'est jamais affiché.
+
+```bash
+./server/scripts/publish-spot.sh A3 occupied          # Windows : .\server\scripts\publish-spot.ps1 A3 occupied
+docker compose -f server/docker-compose.yml logs wildfly | grep "Spot state"
+# le plan ouvert dans la PWA (abonné à /api/ws/spots) passe A3 en « occupée » sans recharger
+```
+
+Tests : `core/spots/SpotStateHandlerTest` (vrai `SpotManager` sur des dépôts en mémoire) : message valide, état identique ignoré, `since` absent ou invalide, place réservée, JSON invalide, `state` inconnu, topic et `spot` différents, place inconnue.
