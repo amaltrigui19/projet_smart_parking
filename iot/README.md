@@ -25,7 +25,9 @@ seuls de petits messages texte (état des places, événements) quittent le Pi.
 | S3 | Lot 1 rangé dans le dossier Google Drive de l'équipe ([Récupérer le lot 1](#récupérer-le-lot-1)) | **fait** |
 | S3 | Annotation des lots 2 et 3 (matériel de la maquette toujours absent : solution à décider en équipe) | à faire |
 | S4 | Fine-tuning YOLO11n sur les 3 lots, export NCNN, optimisation sur le Pi | à faire |
-| S4–S5 | Calcul d'occupation, lissage, anomalies | à faire |
+| S5 | Calcul de l'occupation : recouvrement boîte/polygone (voir [Étape 2](#étape-2--calcul-de-loccupation-sprint-5)) | **fait** |
+| S5 | Lissage temporel et réglage des seuils sur la maquette | à faire |
+| S8 | Anomalies (voiture à cheval, zone interdite) | à faire |
 | S4–S5 | Client MQTT (TLS, file locale hors ligne) | à faire |
 | S6–S8 | Mesures de performance | à faire |
 | S9–S10 | Intégration, démo, documentation | à faire |
@@ -76,6 +78,103 @@ cd iot
 python -m unittest test_capture -v
 ```
 
+## Étape 2 — Calcul de l'occupation (sprint 5)
+
+`occupation.py` est l'étage entre le détecteur et MQTT :
+
+```
+caméra → YOLO → [boîtes des voitures] → occupation.py → [états des places] → MQTT
+```
+
+Le module est **indépendant de YOLO** : ses fonctions prennent de simples boîtes
+englobantes. Il se teste donc avec des rectangles écrits à la main, et le détecteur peut
+changer (v1, v2, export NCNN sur le Pi) sans toucher à ce fichier.
+
+Pour chaque place de `places.json` (contrat §5.2), le recouvrement entre chaque boîte et le
+polygone de la place est mesuré avec `shapely`. Une place est `occupied` dès qu'une boîte la
+recouvre au-delà du seuil, `free` sinon.
+
+### Les deux seuils
+
+| Seuil | Option | Défaut | D'où vient le défaut |
+|---|---|---|---|
+| Confiance de la détection | `--confidence` | `0.40` | meilleur F1 de `yolo_v1` sur la validation ([fiche du modèle](models/yolo_v1/README.md)) |
+| Recouvrement boîte / polygone | `--overlap-threshold` | `0.35` | **valeur de départ seulement**, à calibrer sur la maquette |
+
+Les deux sont des **paramètres**, jamais des valeurs en dur : leur réglage définitif se fait
+sur la maquette une fois le modèle entraîné sur de vraies photos (sprint 5, Mer-Jeu).
+
+### Les quatre façons de mesurer le recouvrement (`--metric`)
+
+| Valeur | Formule | Quand l'utiliser |
+|---|---|---|
+| `min` (défaut) | intersection / min(aire de la boîte, aire de la place) | robuste quand la voiture et la place n'ont pas la même taille : une petite voiture miniature entièrement dans une grande place vaut 1,0 |
+| `spot` | intersection / aire de la place | « quelle fraction de la place est couverte » |
+| `box` | intersection / aire de la boîte | « quelle fraction de la voiture est dans la place » |
+| `iou` | intersection / union | le plus strict : les deux formes doivent coïncider |
+
+### Utilisation
+
+```bash
+cd iot
+
+# états à partir d'un fichier de boîtes (ni modèle ni caméra nécessaires)
+python occupation.py --layout places.exemple.json --detections boites.json
+
+# états à partir d'une photo, en faisant tourner le modèle
+python occupation.py --layout places.exemple.json --image photos_test/maquette.jpg \
+    --model models/yolo_v1.pt --annotate sorties/controle.jpg
+
+# autres seuils, sortie JSON
+python occupation.py --layout places.exemple.json --detections boites.json \
+    --confidence 0.5 --overlap-threshold 0.45 --metric spot --json
+```
+
+Format du fichier de boîtes : une liste JSON, soit d'objets
+`[{"x1": 40, "y1": 60, "x2": 130, "y2": 200, "confidence": 0.9}, ...]`, soit de tableaux
+`[[40, 60, 130, 200, 0.9], ...]` (confiance facultative).
+
+Exemple de sortie :
+
+```
+P1 — 5 detection(s), metric min, confidence >= 0.4, overlap >= 0.35
+spot    state        overlap  box
+A1      occupied       1.000  #0
+A2      free           0.000  -
+A3      occupied       1.000  #1
+A4      occupied       0.875  #2
+
+1 free / 3 occupied (of 4)
+```
+
+### Ce que le module ne fait pas (volontairement)
+
+- **Pas de lissage temporel** : chaque appel décrit une seule image. Le lissage (un
+  changement validé après 3 images identiques) est la partie 2 du sprint 5.
+- **Pas de publication MQTT** : c'est `mqtt_client.py` au sprint 6.
+- **Pas de détection d'anomalies** : les règles du sprint 8 arrivent plus tard, mais
+  `spot_overlaps()` et `forbidden_zone_overlaps()` exposent déjà les chiffres bruts dont
+  elles auront besoin. Une voiture à cheval marque d'ailleurs **les deux places** comme
+  occupées : c'est exactement la signature que la règle `straddling` lira.
+
+### Validation du fichier `places.json`
+
+Le chargement refuse les fichiers qui feraient des dégâts plus tard : polygone de moins de
+3 points, contour qui se croise (sommets cliqués dans le désordre dans l'outil de
+calibration), identifiant de place en double, type de place hors contrat, polygone qui sort
+de la résolution déclarée. `--no-strict` lève les deux derniers contrôles.
+
+### Tests (sans caméra ni modèle)
+
+```bash
+cd iot
+python -m unittest test_occupation -v
+```
+
+38 tests : voiture bien garée, place vide, voiture à cheval sur deux places, voiture dans
+l'allée, détection peu sûre ignorée, seuil de recouvrement effectivement paramétrable,
+les quatre métriques, fichiers `places.json` invalides, et la ligne de commande.
+
 ## Contrat MQTT (contrat en anglais, `docs/contrats.md` §5)
 
 | Topic | Exemple de message | Envoyé quand |
@@ -108,8 +207,11 @@ iot/
 ├── test_capture.py       # S1 : tests de capture.py
 ├── annotation/           # S2 : scripts du dataset (pré-annotation, Label Studio, préparation, vérification)
 ├── dataset/              # S2 : lots au format YOLO — NON versionné, sauf data.yaml.exemple
+├── entrainement/         # S4 : notebook Kaggle, évaluation locale
+├── models/               # S4 : modèles entraînés (.pt) et leurs fiches
+├── occupation.py         # S5 : détections → états des places (recouvrement)
+├── test_occupation.py    # S5 : tests d'occupation.py (sans caméra ni modèle)
 ├── detecteur.py          # caméra + YOLO              (à venir)
-├── occupation.py         # polygones, lissage, anomalies (à venir)
 ├── mqtt_client.py        # envoi + file locale       (à venir)
 └── main.py               # boucle principale          (à venir)
 ```
