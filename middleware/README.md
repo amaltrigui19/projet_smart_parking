@@ -360,3 +360,23 @@ docker compose -f server/docker-compose.yml logs wildfly | grep "Spot state"
 ```
 
 Tests : `core/spots/SpotStateHandlerTest` (vrai `SpotManager` sur des dépôts en mémoire) : message valide, état identique ignoré, `since` absent ou invalide, place réservée, JSON invalide, `state` inconnu, topic et `spot` différents, place inconnue.
+
+## Rôles DRIVER / OPERATOR sur les routes (sprint 5, Mer-Jeu, Eya)
+
+Les rôles du JWT (`Role.DRIVER` / `Role.OPERATOR`, groupe MicroProfile JWT) et les annotations `@RolesAllowed` avaient déjà été posées au sprint 4, en avance sur le planning (`docs/repartition_travail.md`). Cette partie est donc un **audit** de chaque route face à la colonne « Rôle » du contrat (§2.3), plutôt que du nouveau code :
+
+| Route | Rôle exigé | Annotation |
+|---|---|---|
+| `GET /api/health`, `GET /.well-known/jwks.json`, `POST /api/auth/register`, `POST /api/auth/login` | public | `@PermitAll` |
+| `GET /api/auth/me` | connecté (jeton vérifié dans le contrôleur) | `@PermitAll` + `TokenValidator` |
+| `GET /api/parking`, `GET /api/spots`, `GET /api/spots/{id}` | connecté | `@RolesAllowed({"DRIVER","OPERATOR"})` |
+| `GET/PUT /api/config/polygons` | OPERATOR | `@RolesAllowed("OPERATOR")` |
+| `PUT /api/spots/{id}/state` (simulation) | OPERATOR | `@RolesAllowed("OPERATOR")` |
+| `/api/ws/spots` : messages d'anomalie (§2.6) | OPERATOR seulement | `SpotBroadcaster.send(..., operatorsOnly=true)`, filtré sur le rôle du jeton |
+
+Tout était déjà correctement annoté ; la seule lacune trouvée était l'absence de preuve bout-en-bout du `403` (le contrat exige explicitement « un conducteur reçoit `403` sur toute route d'exploitation », pas `401`). `server/scripts/test-auth.sh` ne testait que `/auth/*` : il vérifie maintenant aussi, avec le jeton DRIVER créé pendant le test, `GET /api/parking` et `GET /api/spots` (200, route commune) puis `GET /api/config/polygons` (403 `forbidden`, pas 401), et avec le compte OPERATOR de démo (si fourni) que la même route répond 200 ou 404 — jamais 403.
+
+```bash
+./server/scripts/test-auth.sh                 # section « Rôles sur les routes métier »
+OPERATOR_EMAIL=... OPERATOR_PASSWORD=... ./server/scripts/test-auth.sh   # + vérifie l'accès OPERATOR
+```

@@ -95,10 +95,26 @@ if [ -r "$KEY_FILE" ] && grep -q "PRIVATE KEY" "$KEY_FILE"; then
   expect "me jeton expiré (bien signé)" "$(call GET /auth/me '' -H "Authorization: Bearer $H.$P.$S")" 401 unauthenticated
 fi
 
+OPERATOR_TOKEN=""
 if [ -n "${OPERATOR_EMAIL:-}" ] && [ -n "${OPERATOR_PASSWORD:-}" ]; then
   echo "Compte OPERATOR de démo"
   expect "connexion opérateur" "$(call POST /auth/login "{\"email\":\"$OPERATOR_EMAIL\",\"password\":\"$OPERATOR_PASSWORD\"}")" 200
   [ "$(field "d['user']['role']")" = "OPERATOR" ] && pass "rôle OPERATOR" || fail "rôle opérateur : $(cat "$RESPONSE")"
+  OPERATOR_TOKEN=$(field "d['access_token']")
+fi
+
+echo "Rôles sur les routes métier (sprint 5, DRIVER vs OPERATOR)"
+# Route « connecté » : DRIVER et OPERATOR y accèdent tous les deux (contrat §2.3).
+expect "GET /parking avec DRIVER" "$(call GET /parking '' -H "Authorization: Bearer $TOKEN")" 200
+expect "GET /spots avec DRIVER" "$(call GET /spots '' -H "Authorization: Bearer $TOKEN")" 200
+# Route « OPERATOR » (/config/polygons, contrat §2.3) : le conducteur doit recevoir 403, pas 401.
+expect "GET /config/polygons sans jeton" "$(call GET /config/polygons '')" 401 unauthenticated
+expect "GET /config/polygons avec DRIVER" "$(call GET /config/polygons '' -H "Authorization: Bearer $TOKEN")" 403 forbidden
+if [ -n "$OPERATOR_TOKEN" ]; then
+  code=$(call GET /config/polygons '' -H "Authorization: Bearer $OPERATOR_TOKEN")
+  [ "$code" = "200" ] || [ "$code" = "404" ] \
+    && pass "GET /config/polygons avec OPERATOR : $code (pas 403)" \
+    || fail "GET /config/polygons avec OPERATOR : attendu 200 ou 404, obtenu $code $(head -c 200 "$RESPONSE")"
 fi
 
 rm -f "$RESPONSE"
