@@ -162,7 +162,7 @@ python frontend/outils/relire_polygones.py --url https://localhost --cacert serv
 | Quoi | Version | Où c'est fixé |
 |---|---|---|
 | Java | **25** (LTS) | `pom.xml` (`maven.compiler.release`), `.github/workflows/*.yml` (`java-version`) |
-| WildFly | **42.0.1.Final** | `Dockerfile` (image `42.0.1.Final-1-jdk25`) et, en installation native, la version posée sur la VM |
+| WildFly | **42.0.1.Final** | `Dockerfile` (image `42.0.1.Final-jdk25`) et, en installation native, la version posée sur la VM |
 | Jakarta EE | 11.0.0 | `pom.xml` (`jakarta.jakartaee-api`, `provided`) |
 | MicroProfile Config | 3.1.3 | `pom.xml` (`provided`) |
 | MicroProfile JWT | 2.2.1 | `api/pom.xml` (`provided`) |

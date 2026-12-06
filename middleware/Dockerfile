@@ -21,8 +21,15 @@ RUN mvn -q -B -ntp clean package
 
 # Base commune : WildFly 42.0.1 sur JDK 25 (exigences de l'encadrant).
 # 42.0.1.Final corrige aussi la faille CVE-2026-114938 (« Java4Shell »).
+#
+# Le tag d'image vaut « <tag git du dépôt wildfly-container>-jdk<version> » (leur workflow de
+# publication : type=ref,event=tag,suffix=-jdk…). Pour 42.0.1 ce tag git est « 42.0.1.Final »,
+# SANS suffixe de reconstruction : d'où 42.0.1.Final-jdk25, et non 42.0.1.Final-1-jdk25.
+# Le « -1 » de l'ancienne image venait du tag git 42.0.0.Final-1, une reconstruction de la
+# même version de WildFly. Les variantes publiées sont jdk21 et jdk25, sur UBI 10.
+#
 # La page d'accueil par défaut de WildFly occupe « / » : on la retire pour laisser la place à ROOT.war.
-FROM quay.io/wildfly/wildfly:42.0.1.Final-1-jdk25 AS wildfly-base
+FROM quay.io/wildfly/wildfly:42.0.1.Final-jdk25 AS wildfly-base
 ARG DEPLOYMENTS=/opt/jboss/wildfly/standalone/deployments
 RUN /opt/jboss/wildfly/bin/jboss-cli.sh --commands="embed-server,/subsystem=undertow/server=default-server/host=default-host/location=\/:remove,stop-embedded-server" \
  && rm -rf /opt/jboss/wildfly/standalone/configuration/standalone_xml_history/current
