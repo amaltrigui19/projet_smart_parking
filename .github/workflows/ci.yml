@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
           cache: maven
 
       - name: Build and run the tests
@@ -88,10 +88,10 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
           cache: maven
 
-      - name: Build api.war
+      - name: Build api.war and ROOT.war
         working-directory: middleware
         run: mvn -B -ntp clean package -DskipTests
 
@@ -99,6 +99,7 @@ jobs:
         run: >-
           docker build --tag smartparking-wildfly:ci
           --target war-precompile --build-context war=middleware/api/target
+          --build-context rootwar=middleware/web/target
           --build-context frontend=frontend
           middleware
 

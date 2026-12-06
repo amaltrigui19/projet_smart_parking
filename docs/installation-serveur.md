@@ -754,7 +754,7 @@ L'image WildFly (`middleware/Dockerfile`) contient maintenant un deuxième dépl
 Points techniques :
 - le contexte de construction reste `middleware/` ; `frontend/` arrive par un **contexte nommé** (`--build-context frontend=frontend`, `additional_contexts` dans `docker-compose.yml`, `build-contexts` dans `deploy.yml`) ;
 - la page d'accueil par défaut de WildFly occupait `/` : elle est retirée (jboss-cli, `location=/:remove`) ;
-- `middleware/web/WEB-INF/web.xml` : page d'accueil `index.html` et types MIME des PWA ;
+- `middleware/web/src/main/webapp/WEB-INF/web.xml` : page d'accueil `index.html` et types MIME des PWA. Depuis décembre 2026, `ROOT.war` n'est plus assemblé par le `Dockerfile` mais par le **module Maven** `middleware/web` (`mvn package`), ce qui rend l'installation sans Docker possible : voir [`installation-sans-docker.md`](installation-sans-docker.md) ;
 - la CI démarre l'image et vérifie que `/`, `/admin/`, `/shared/js/session.js` et les deux `manifest.json` répondent 200.
 
 **Reste à faire (Eya, `server/nginx/nginx.conf`)** : remplacer `root`, `alias /admin/` et `alias /shared/` par un `proxy_pass http://wildfly:8080` pour `/`, et retirer le volume `../frontend` du service `nginx`. Tant que ce n'est pas fait, Nginx continue de servir sa propre copie du frontend (rien ne casse).

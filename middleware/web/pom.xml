@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>tn.supcom.smartparking</groupId>
+        <artifactId>middleware</artifactId>
+        <version>0.1.0</version>
+    </parent>
+
+    <artifactId>web</artifactId>
+    <packaging>war</packaging>
+    <name>Smart Parking - Frontend (ROOT.war)</name>
+
+    <!-- Les deux PWA servies par WildFly sous le contexte « / ».
+         Avant, ce WAR était assemblé à la main par des COPY du Dockerfile : seul Docker savait
+         le construire. Maintenant c'est Maven, comme api.war, donc « mvn package » suffit et le
+         déploiement sans Docker (installation native sur la VM) est possible.
+
+         Les fichiers du frontend ne sont PAS recopiés ici : le plugin WAR les prend là où ils
+         sont, dans frontend/ à la racine du dépôt. Un seul exemplaire, pas de synchronisation.
+
+           frontend/front-office -> /         (conducteurs)
+           frontend/back-office  -> /admin/   (exploitants)
+           frontend/shared       -> /shared/  (code et styles communs)
+
+         frontend/tools/ n'est volontairement pas inclus : ce sont des outils de test
+         (faux serveurs, validation), jamais déployés. -->
+
+    <properties>
+        <frontend.dir>${project.basedir}/../../frontend</frontend.dir>
+    </properties>
+
+    <build>
+        <!-- ROOT.war : WildFly le déploie sous « / ». api.war reste sous « /api ». -->
+        <finalName>ROOT</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-war-plugin</artifactId>
+                <version>3.5.1</version>
+                <configuration>
+                    <webResources>
+                        <resource>
+                            <directory>${frontend.dir}/front-office</directory>
+                            <targetPath>/</targetPath>
+                        </resource>
+                        <resource>
+                            <directory>${frontend.dir}/back-office</directory>
+                            <targetPath>/admin</targetPath>
+                        </resource>
+                        <resource>
+                            <directory>${frontend.dir}/shared</directory>
+                            <targetPath>/shared</targetPath>
+                            <!-- generate_icons.py est un outil de génération, pas un fichier à
+                                 servir : il n'a rien à faire dans l'archive déployée. L'encadrant
+                                 demande d'ailleurs que Python ne serve qu'à l'IA (iot/). -->
+                            <excludes>
+                                <exclude>**/*.py</exclude>
+                            </excludes>
+                        </resource>
+                    </webResources>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
