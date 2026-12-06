@@ -9,14 +9,16 @@
   <link rel="manifest" href="/admin/manifest.json">
   <link rel="icon" href="/shared/icons/icon-192.png" type="image/png">
   <link rel="stylesheet" href="/shared/css/base.css">
+  <link rel="stylesheet" href="/shared/css/parking-map.css">
+  <link rel="stylesheet" href="/admin/css/dashboard.css">
 </head>
-<!-- Hidden until the session is checked (shared/js/protected-page.js). -->
+<!-- Hidden until the session is checked (shared/js/protected-page.js). Filled by /admin/js/dashboard.js. -->
 <body hidden>
   <header class="app-header">
     <img src="/shared/icons/icon-192.png" alt="" width="40" height="40">
     <h1>Smart Parking</h1>
     <span class="app-label">Back office</span>
-    <span id="network-status" class="badge" role="status">En ligne</span>
+    <span id="realtime-status" class="badge" role="status">Connexion…</span>
   </header>
 
   <div class="session-bar">
@@ -24,22 +26,109 @@
     <button id="logout-button" class="button-secondary" type="button">Se déconnecter</button>
   </div>
 
-  <main>
+  <main id="dashboard">
     <section class="page-intro">
-      <h2>Back office</h2>
-      <p>Surveillez le parking, configurez les places et suivez les alertes.</p>
+      <h2>Tableau de bord</h2>
+      <p>État du parking en direct, tel que vu par la caméra du Pi.</p>
+    </section>
+
+    <!-- ---------- Indicateurs ---------- -->
+    <section aria-labelledby="kpi-title">
+      <h3 id="kpi-title" class="section-title">Occupation</h3>
+      <ul class="kpi-row" aria-live="polite">
+        <li class="kpi">
+          <strong id="count-free">–</strong>
+          <span>Libres</span>
+        </li>
+        <li class="kpi">
+          <strong id="count-occupied">–</strong>
+          <span>Occupées</span>
+        </li>
+        <li class="kpi">
+          <strong id="count-reserved">–</strong>
+          <span>Réservées</span>
+        </li>
+        <li class="kpi">
+          <strong id="count-total">–</strong>
+          <span>Places au total</span>
+        </li>
+        <li class="kpi kpi-wide">
+          <strong id="occupancy-rate">–</strong>
+          <span>Taux d'occupation</span>
+        </li>
+        <li class="kpi">
+          <strong id="count-alerts">0</strong>
+          <span>Alertes reçues</span>
+        </li>
+      </ul>
+    </section>
+
+    <div class="panels">
+      <!-- ---------- Places ---------- -->
+      <section aria-labelledby="spots-title">
+        <h3 id="spots-title" class="section-title">Places</h3>
+        <div class="table-scroll">
+        <table class="spot-table">
+          <caption class="sr-only">État de chaque place, mis à jour en direct</caption>
+          <thead>
+            <tr>
+              <th scope="col">Place</th>
+              <th scope="col">Type</th>
+              <th scope="col">État</th>
+              <th scope="col">Depuis</th>
+              <th scope="col">Remarque</th>
+            </tr>
+          </thead>
+          <tbody id="spot-rows"></tbody>
+          <tbody>
+            <tr id="spot-empty">
+              <td colspan="5" class="empty">Aucune place reçue pour l'instant.</td>
+            </tr>
+          </tbody>
+        </table>
+        </div>
+        <p class="note"><a href="/admin/live-map.html">Voir le plan en temps réel</a></p>
+      </section>
+
+      <div class="side-panels">
+        <!-- ---------- Statut du Pi ---------- -->
+        <section aria-labelledby="pi-title" class="panel">
+          <h3 id="pi-title" class="section-title">
+            Raspberry Pi
+            <span id="pi-state" class="badge pi-unknown">Statut inconnu</span>
+          </h3>
+          <dl class="pi-facts">
+            <dt>Images analysées</dt><dd id="pi-fps">–</dd>
+            <dt>Température CPU</dt><dd id="pi-temp">–</dd>
+            <dt>Dernier message</dt><dd id="pi-seen">–</dd>
+          </dl>
+          <p class="note">Le Pi passe « hors ligne » après 3 minutes sans message (contrat §2.9).</p>
+        </section>
+
+        <!-- ---------- Alertes ---------- -->
+        <section aria-labelledby="alerts-title" class="panel">
+          <h3 id="alerts-title" class="section-title">Alertes</h3>
+          <ul id="alert-list" class="alert-list" aria-live="polite"></ul>
+          <p id="alert-empty" class="empty">Aucune anomalie depuis l'ouverture de la page.</p>
+          <p class="note">
+            Historique complet et marquage « traité » : <code>GET /api/events</code> (contrat §2.9),
+            à venir.
+          </p>
+        </section>
+      </div>
+    </div>
+
+    <!-- ---------- Navigation ---------- -->
+    <section aria-labelledby="nav-title">
+      <h3 id="nav-title" class="section-title">Gestion</h3>
       <div class="cards">
         <a class="card" href="/admin/live-map.html">
           <strong>Plan en temps réel</strong>
-          <span>État des places, mis à jour en direct</span>
+          <span>État des places sur le plan du parking</span>
         </a>
         <a class="card" href="/admin/calibration.html">
           <strong>Calibration des places</strong>
           <span>Dessiner les places et les zones interdites sur la photo du Pi</span>
-        </a>
-        <a class="card" href="#alerts" aria-disabled="true">
-          <strong>Alertes</strong>
-          <span>Anomalies détectées par la caméra (sprint 8)</span>
         </a>
         <a class="card" href="#users" aria-disabled="true">
           <strong>Comptes et autorisations</strong>
@@ -57,5 +146,6 @@
 
   <script type="module" src="/shared/js/pwa.js"></script>
   <script type="module" src="/shared/js/protected-page.js"></script>
+  <script type="module" src="/admin/js/dashboard.js"></script>
 </body>
 </html>
