@@ -26,7 +26,8 @@ seuls de petits messages texte (état des places, événements) quittent le Pi.
 | S3 | Annotation des lots 2 et 3 (matériel de la maquette toujours absent : solution à décider en équipe) | à faire |
 | S4 | Fine-tuning YOLO11n sur les 3 lots, export NCNN, optimisation sur le Pi | à faire |
 | S5 | Calcul de l'occupation : recouvrement boîte/polygone (voir [Étape 2](#étape-2--calcul-de-loccupation-sprint-5)) | **fait** |
-| S5 | Lissage temporel et réglage des seuils sur la maquette | à faire |
+| S5 | Lissage temporel et réglage des seuils sur la validation (voir [Étape 3](#étape-3--lissage-et-réglage-des-seuils-sprint-5)) | **fait** |
+| S5 | Vérification des seuils sur de vraies photos de la maquette | à faire (maquette pas encore construite) |
 | S8 | Anomalies (voiture à cheval, zone interdite) | à faire |
 | S4–S5 | Client MQTT (TLS, file locale hors ligne) | à faire |
 | S6–S8 | Mesures de performance | à faire |
@@ -175,6 +176,82 @@ python -m unittest test_occupation -v
 l'allée, détection peu sûre ignorée, seuil de recouvrement effectivement paramétrable,
 les quatre métriques, fichiers `places.json` invalides, et la ligne de commande.
 
+## Étape 3 — Lissage et réglage des seuils (sprint 5)
+
+```
+YOLO → occupation.py (état brut d'une image) → smoothing.py (changements validés) → MQTT
+```
+
+### Lissage (`smoothing.py`)
+
+Une main devant la caméra ou une détection manquée fait clignoter l'état brut. Un changement n'est donc validé qu'après **3 images identiques de suite** (paramétrable).
+
+- Seuls les changements validés sortent, au format du contrat MQTT : `{"spot", "state", "since"}`.
+- `since` est l'heure de la **première** des 3 images : le moment où la voiture est arrivée ou partie.
+- Le premier état d'une place demande aussi 3 images.
+- Place absente d'une image : son compteur repart de zéro, son dernier état validé est gardé.
+
+### Réglages (`occupation_config.json`)
+
+| Réglage | Valeur | Défaut si absent |
+|---|---|---|
+| `confidence_threshold` | `0.40` | celui d'`occupation.py` (`0.40`) |
+| `overlap_threshold` | `0.30` | celui d'`occupation.py` (`0.35`) |
+| `consecutive_frames` | `3` | `3` |
+
+Lu par `occupation_config.py` (`load_config()`). Une valeur invalide ou un nom inconnu provoque une erreur. La ligne de commande d'`occupation.py` ne lit pas ce fichier : elle garde ses propres options.
+
+### Choix des seuils (`tune_thresholds.py`)
+
+Mesuré le 7 décembre 2026 avec `yolo_v1.pt`, sur la **validation uniquement** (jamais le test) :
+
+```bash
+python iot/tune_thresholds.py        # dataset en place dans iot/dataset/
+```
+
+**Confiance** (112 images, 757 voitures) : `0.40` a le meilleur F1.
+
+| Seuil | Justes | Fausses | Manquées | F1 |
+|---|---|---|---|---|
+| 0.25 | 753 | 18 | 4 | 0.9856 |
+| 0.30 | 753 | 15 | 4 | 0.9875 |
+| 0.35 | 753 | 10 | 4 | 0.9908 |
+| **0.40** | 753 | 10 | 4 | **0.9908** |
+| 0.45 | 751 | 9 | 6 | 0.9901 |
+| 0.50 | 750 | 8 | 7 | 0.9901 |
+| 0.60 | 747 | 8 | 10 | 0.9881 |
+| 0.70 | 739 | 3 | 18 | 0.9860 |
+
+**Recouvrement** (57 images du lot 3, 227 places occupées et 211 libres) : de `0.10` à `0.90`, **aucune erreur**. Une place libre ne dépasse jamais 0.07 et une place occupée ne descend jamais sous 0.93. Seules les 9 voitures à cheval départagent les seuils :
+
+| Seuil | 0.20 | 0.25 | **0.30** | 0.35 | 0.40 | 0.45 | 0.50 |
+|---|---|---|---|---|---|---|---|
+| Voitures à cheval vues sur leurs deux places | 9/9 | 8/9 | **8/9** | 6/9 | 5/9 | 1/9 | 0/9 |
+
+`0.30` est le seuil le plus haut qui en voit encore au moins 80 % : on n'annonce pas libre une place à moitié prise, et la règle `straddling` du sprint 8 a besoin des deux places.
+
+Le plan des places vient du générateur du lot 3, rejoué avec sa graine ; les boîtes rejouées doivent correspondre aux labels du dataset, sinon la mesure est annulée.
+
+> **Limites** : ces 57 images sont synthétiques, vues exactement du dessus, avec l'ancienne géométrie (60 × 40 cm) et des polygones parfaits. 9 voitures à cheval, c'est peu. Les deux seuils sont **à revérifier sur de vraies photos de la maquette**.
+
+### Démo (`demo_smoothing.py`)
+
+```bash
+python iot/demo_smoothing.py               # séquence bruitée : 14 changements bruts, 2 validés
+python iot/demo_smoothing.py --frames 1    # sans lissage, pour comparer
+python iot/demo_smoothing.py --publish     # + envoi MQTT, pile Docker lancée : le plan change en direct
+```
+
+Avec `--publish` : TLS, compte `pi`, retain, QoS 1. Le mot de passe est lu dans `MQTT_PASSWORD_PI` (variable d'environnement, sinon `server/.env`). Pour la VM : `--host smartparking-supcom.mooo.com`.
+
+### Tests (ni caméra, ni modèle, ni broker)
+
+```bash
+pip install pytest shapely
+cd iot
+python -m pytest test_smoothing.py -v
+```
+
 ## Contrat MQTT (contrat en anglais, `docs/contrats.md` §5)
 
 | Topic | Exemple de message | Envoyé quand |
@@ -211,6 +288,11 @@ iot/
 ├── models/               # S4 : modèles entraînés (.pt) et leurs fiches
 ├── occupation.py         # S5 : détections → états des places (recouvrement)
 ├── test_occupation.py    # S5 : tests d'occupation.py (sans caméra ni modèle)
+├── occupation_config.json # S5 : seuils et nombre d'images (lu par occupation_config.py)
+├── smoothing.py          # S5 : lissage, changements validés après 3 images
+├── test_smoothing.py     # S5 : tests du lissage et des réglages
+├── tune_thresholds.py    # S5 : comparaison des seuils sur la validation
+├── demo_smoothing.py     # S5 : séquence bruitée, envoi MQTT avec --publish
 ├── detecteur.py          # caméra + YOLO              (à venir)
 ├── mqtt_client.py        # envoi + file locale       (à venir)
 └── main.py               # boucle principale          (à venir)

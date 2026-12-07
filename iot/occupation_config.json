@@ -1,0 +1,5 @@
+{
+  "confidence_threshold": 0.40,
+  "overlap_threshold": 0.30,
+  "consecutive_frames": 3
+}
