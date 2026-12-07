@@ -36,7 +36,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
           cache: maven
 
       - name: Build and run the tests
@@ -90,10 +90,10 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
           cache: maven
 
-      - name: Build api.war
+      - name: Build api.war and ROOT.war
         working-directory: middleware
         run: mvn -B -ntp clean package -DskipTests
 
@@ -101,6 +101,7 @@ jobs:
         run: >-
           docker build --tag smartparking-wildfly:ci
           --target war-precompile --build-context war=middleware/api/target
+          --build-context rootwar=middleware/web/target
           --build-context frontend=frontend
           middleware
 
@@ -111,8 +112,11 @@ jobs:
       # even though every other check here is green. This only needs to compile and run the
       # tests again inside Docker with the image pinned in the Dockerfile; it does not need
       # to produce or boot a runnable image.
+      # Depuis que ROOT.war est assemblé par Maven (module middleware/web), le stage
+      # "construction" lit frontend/ : il faut donc lui passer le contexte nommé, comme le font
+      # docker-compose.yml (additional_contexts) et deploy.yml (build-contexts).
       - name: Build the "construction" stage (same path as docker compose up --build)
-        run: docker build --target construction middleware
+        run: docker build --target construction --build-context frontend=frontend middleware
 
       # WildFly serves the two PWAs (ROOT.war, built from frontend/) next to api.war.
       - name: Check that WildFly serves the frontend

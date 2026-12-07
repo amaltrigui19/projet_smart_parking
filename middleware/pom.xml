@@ -12,15 +12,19 @@
 
     <!-- iam : identité et accès (comptes, JWT, rôles)
          core : métier (places, réservations, guidage, alertes, MongoDB, MQTT)
-         api : routes REST, produit api.war -->
+         api : routes REST, produit api.war (contexte « /api »)
+         web : les deux PWA, produit ROOT.war (contexte « / ») -->
     <modules>
         <module>iam</module>
         <module>core</module>
         <module>api</module>
+        <module>web</module>
     </modules>
 
     <properties>
-        <maven.compiler.release>21</maven.compiler.release>
+        <!-- Java 25 (LTS) : exigence de l'encadrant. WildFly 42.0.1 fournit des images et des
+             distributions pour JDK 25 ; la CI compile avec le même JDK (.github/workflows). -->
+        <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 

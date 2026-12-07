@@ -3,13 +3,14 @@
 Serveur d'application : règles métier, guidage, API REST sécurisée par JWT, MongoDB, client MQTT.
 Contrat des routes : [`docs/contrats.md`](../docs/contrats.md), section 2.
 
-Projet Maven à trois modules (parent : `pom.xml`) :
+Projet Maven à quatre modules (parent : `pom.xml`) :
 
 | Module | Rôle | État |
 |---|---|---|
 | `iam/` | Identité et accès : comptes (collection `utilisateurs`), hachage PBKDF2, émission des JWT RS256, rôles `CONDUCTEUR` et `EXPLOITANT` | sprint 3 |
 | `core/` | Métier : places, réservations, guidage, alertes, accès MongoDB (connexion unique `MongoConnection`), client MQTT. Ne dépend pas de l'API REST | sprint 3 : schéma MongoDB et DAO |
 | `api/` | Routes REST (JAX-RS). Dépend de `iam` et de `core`, et produit `api.war` | `GET /api/sante`, `/api/auth/*`, `/api/config/polygones` |
+| `web/` | Les deux PWA assemblées en `ROOT.war` (contexte `/`). Aucun code Java : le plugin WAR prend les fichiers dans `frontend/`, là où ils sont | sprint 5 |
 
 Dépendances : `api` → `iam`, `core` ; `iam` → `core` (pour la connexion MongoDB partagée, `core/persistence/MongoConnection`). `core` ne dépend d'aucun autre module. Tous utilisent le même driver : `mongodb-driver-sync` 5.14.0.
 
@@ -154,13 +155,74 @@ python frontend/outils/relire_polygones.py --url https://localhost --cacert serv
 
 > Les polygones **provisoires** du seed (`server/mongo/seed.js`) touchent le bord de l'image : la rangée B a des points à `y = 480`, et `allee1` à `x = 640`. Une image en 640 × 480 va de 0 à 639 et de 0 à 479 : le serveur refuse donc de **réenregistrer** ces polygones tels quels, et `relire_polygones.py` les signale. Cela disparaît dès la vraie calibration ; la correction du seed est proposée à Amal (borner les points à 639 et 479).
 
+## Versions et « utilisation correcte de WildFly » (exigences de l'encadrant, déc. 2026)
+
+### Versions
+
+| Quoi | Version | Où c'est fixé |
+|---|---|---|
+| Java | **25** (LTS) | `pom.xml` (`maven.compiler.release`), `.github/workflows/*.yml` (`java-version`) |
+| WildFly | **42.0.1.Final** | `Dockerfile` (image `42.0.1.Final-jdk25`) et, en installation native, la version posée sur la VM |
+| Jakarta EE | 11.0.0 | `pom.xml` (`jakarta.jakartaee-api`, `provided`) |
+| MicroProfile Config | 3.1.3 | `pom.xml` (`provided`) |
+| MicroProfile JWT | 2.2.1 | `api/pom.xml` (`provided`) |
+
+WildFly 42.0.1.Final est sorti le 2 décembre 2026. En plus d'être la dernière version, elle corrige
+la faille **CVE-2026-114938** (« Java4Shell »). Les images conteneur de WildFly sont publiées pour
+JDK 21 et JDK 25 ; nous prenons la variante JDK 25, cohérente avec la compilation.
+
+Toutes les API Jakarta EE et MicroProfile sont en `provided` : elles sont **fournies par WildFly** à
+l'exécution et ne sont jamais embarquées dans les WAR. C'est ce qui permet de changer de version de
+serveur sans retoucher les dépendances.
+
+### Structure Maven standard
+
+Les deux modules déployés respectent la structure demandée :
+
+| | `api/` | `web/` |
+|---|---|---|
+| `src/main/java` | oui | sans objet (aucun code Java) |
+| `src/main/resources` | oui (`META-INF/microprofile-config.properties`) | sans objet |
+| `src/main/webapp/WEB-INF/web.xml` | oui | oui |
+| Artefact | `api.war` → `/api` | `ROOT.war` → `/` |
+
+`iam/` et `core/` sont des bibliothèques (`jar`), pas des applications web : la structure `webapp`
+ne les concerne pas.
+
+**Ce qui a changé au sprint 5** : `ROOT.war` était assemblé par des instructions `COPY` du
+`Dockerfile`, et son `web.xml` traînait hors de tout module Maven. Seul Docker savait le construire,
+ce qui bloquait l'installation native demandée par l'encadrant. C'est maintenant le module `web/`,
+construit par `mvn package` comme `api.war`. Le `Dockerfile` ne fait plus qu'une chose : copier les
+deux WAR produits par Maven.
+
+### Utilisation correcte de WildFly
+
+Audit route par route et composant par composant. Le principe : **rien ne contourne le serveur
+d'application** — pas de configuration lue à la main, pas de sécurité réimplémentée, pas de serveur
+de fichiers à côté.
+
+| Responsabilité | Qui la porte | Vérification |
+|---|---|---|
+| Configuration | **MicroProfile Config** de WildFly (`@ConfigProperty`), 48 injections | Aucun `System.getenv` ni `System.getProperty` dans le code de production : `grep -rn "System.getenv\|System.getProperty" middleware --include=*.java` ne renvoie rien hors tests |
+| Vérification des JWT | **MicroProfile JWT** de WildFly (`@LoginConfig(authMethod = "MP-JWT")` sur `ApiApplication`), clé publique par JWKS | Un jeton falsifié est refusé par WildFly **avant** d'atteindre JAX-RS ; `web.xml` renvoie alors le format d'erreur du contrat §2.1 au lieu de la page HTML de WildFly |
+| Autorisation | Annotations **`@RolesAllowed`** sur les ressources JAX-RS, activées par `resteasy.role.based.security` dans `web.xml` | `server/scripts/test-auth.sh`, section « Rôles sur les routes métier » : un conducteur reçoit `403` (et non `401`) sur une route d'exploitation |
+| Service du frontend | **WildFly** (`ROOT.war`), pas Nginx | `nginx.conf` ne sert aucun fichier de l'application : toutes ses `location` sont des `proxy_pass` vers WildFly. Seul le défi ACME de Let's Encrypt (`/.well-known/acme-challenge/`) reste local, et il n'appartient pas à l'application |
+| WebSocket temps réel | **Jakarta WebSocket** de WildFly (`SpotsWebSocket`) | `/api/ws/spots`, jeton vérifié à la poignée de main |
+| Sérialisation JSON | **JSON-P** de WildFly | Aucune bibliothèque JSON embarquée dans les WAR |
+
+Les seules bibliothèques réellement embarquées sont celles que Jakarta EE ne fournit pas : driver
+MongoDB, client MQTT Paho, Nimbus JOSE+JWT et Bouncy Castle pour la **signature** des jetons (la
+vérification, elle, revient à WildFly).
+
 ## Structure
 
 ```
 middleware/
-├── pom.xml                    # parent : Java 21, Jakarta EE 11, modules iam, core, api
-├── Dockerfile                 # Maven (compilation) puis WildFly : api.war (/api) + ROOT.war (frontend/, sous / et /admin/)
-├── web/WEB-INF/web.xml        # ROOT.war : page d'accueil et types MIME des deux PWA servies par WildFly
+├── pom.xml                    # parent : Java 25, Jakarta EE 11, modules iam, core, api, web
+├── Dockerfile                 # Maven (compilation) puis WildFly 42.0.1 : copie api.war et ROOT.war
+├── web/                       # ROOT.war : les deux PWA servies par WildFly sous « / »
+│   ├── pom.xml                # assemble frontend/{front-office,back-office,shared} (maven-war-plugin)
+│   └── src/main/webapp/WEB-INF/web.xml   # page d'accueil, types MIME, cookies de session
 ├── iam/                       # dépend de core (MongoConnection) et du driver mongodb-driver-sync 5.14.0
 │   ├── src/main/java/tn/supcom/smartparking/iam/
 │   │   ├── Utilisateur.java, Role.java

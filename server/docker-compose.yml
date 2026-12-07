@@ -69,7 +69,9 @@ services:
     image: ${WILDFLY_IMAGE:-smartparking-wildfly:local}
     build:
       context: ../middleware
-      # frontend/ est copié dans l'image (ROOT.war) : WildFly sert les deux PWA
+      # frontend/ est assemblé en ROOT.war par le module Maven middleware/web : WildFly sert
+      # les deux PWA. Le contexte nommé place frontend/ là où ce module l'attend pendant la
+      # compilation (Maven tourne dans l'image, pas Docker COPY par COPY).
       additional_contexts:
         frontend: ../frontend
     restart: unless-stopped
