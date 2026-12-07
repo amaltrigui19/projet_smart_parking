@@ -5,6 +5,7 @@
 #   middleware  Maven build + JUnit tests of iam, core and api (JDK 21)
 #   frontend    tests of the PWA JavaScript modules and of the local test tools
 #   docker      builds the WildFly image and checks server/docker-compose.yml
+#   iot         tests of the occupancy computation (shapely only, no model)
 
 name: CI
 
@@ -143,3 +144,22 @@ jobs:
 
       - name: Shell scripts syntax
         run: for f in server/scripts/*.sh server/mosquitto/start.sh; do bash -n "$f"; done
+
+  iot:
+    name: IoT (occupancy tests)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Only shapely: occupation.py is independent from YOLO, so the tests need neither
+      # ultralytics nor opencv (several hundred megabytes) to run.
+      - name: Install shapely
+        run: pip install shapely
+
+      - name: Occupancy tests
+        working-directory: iot
+        run: python -m unittest test_occupation -v
