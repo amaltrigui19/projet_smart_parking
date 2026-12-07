@@ -38,6 +38,9 @@ import fake_api  # noqa: E402
 
 WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"  # RFC 6455, §1.3
 STATES = ["free", "occupied", "reserved"]
+ANOMALY_TYPES = ["straddling", "forbidden_zone", "overstay"]
+PI_STATUS_EVERY = 5          # one pi_status message every N spot changes
+ANOMALY_PROBABILITY = 0.15   # chance of an anomaly after a change
 # Plan of contract §4.1: (spot, type, max_duration_min)
 PLAN = [("A1", "accessible", 120), ("A2", "standard", 120), ("A3", "standard", 120), ("A4", "standard", 120),
         ("B1", "standard", 120), ("B2", "standard", 120), ("B3", "standard", 120), ("B4", "electric", 60)]
@@ -89,8 +92,9 @@ def read_frame(stream):
 
 
 class WebSocketClient:
-    def __init__(self, connection):
+    def __init__(self, connection, role="DRIVER"):
         self.connection = connection
+        self.role = role  # events and Pi status are sent to operators only (contract §2.6)
         self.lock = threading.Lock()  # the broadcast thread and the client thread both write
 
     def send(self, data):
@@ -108,6 +112,7 @@ class Parking:
         self.random = random.Random(seed)
         self.lock = threading.Lock()
         self.clients = set()
+        self.event_count = 0
         start = now()
         self.spots = {sid: {"id": sid, "type": t, "state": self.random.choice(["free", "free", "occupied"]),
                             "since": start, "max_duration_min": d} for sid, t, d in PLAN}
@@ -130,12 +135,41 @@ class Parking:
             spot["since"] = now()
             return {"spot": spot["id"], "state": spot["state"], "since": spot["since"]}
 
-    def broadcast(self, message):
+    def broadcast(self, message, operators_only=False):
         for client in list(self.clients):
+            if operators_only and client.role != "OPERATOR":
+                continue
             try:
                 client.send_json(message)
             except OSError:
                 self.clients.discard(client)
+
+    def pi_status(self):
+        """Message { "type": "pi_status", ... } of contract §2.6."""
+        return {"type": "pi_status", "online": True,
+                "fps": round(self.random.uniform(0.6, 1.2), 1),
+                "cpu_temp": self.random.randint(52, 70),
+                "received_at": now()}
+
+    def random_event(self):
+        """Message { "type": "event", "event": {...} } of contract §2.6."""
+        with self.lock:
+            ids = list(self.spots)
+            self.event_count += 1
+            number = self.event_count
+        kind = self.random.choice(ANOMALY_TYPES)
+        event = {"id": f"evt_{number:04d}", "type": kind, "spots": [], "zone": None,
+                 "start": now(), "end": None, "source": "pi", "handled": False}
+        if kind == "forbidden_zone":
+            event["zone"] = "allee1"
+            event["source"] = "pi"
+        elif kind == "straddling":
+            i = self.random.randrange(len(ids) - 1)
+            event["spots"] = ids[i:i + 2]
+        else:  # overstay: computed by the server
+            event["spots"] = [self.random.choice(ids)]
+            event["source"] = "server"
+        return {"type": "event", "event": event}
 
 
 def start_broadcast(parking, interval, log=print):
@@ -143,10 +177,19 @@ def start_broadcast(parking, interval, log=print):
     stop = threading.Event()
 
     def loop():
+        ticks = 0
         while not stop.wait(interval):
+            ticks += 1
             message = parking.random_change()
             parking.broadcast(message)
             log(f"{message['spot']} -> {message['state']} ({len(parking.clients)} client(s))")
+            # Operator dashboard (contract §2.6): Pi status regularly, anomalies now and then.
+            if ticks % PI_STATUS_EVERY == 0:
+                parking.broadcast(parking.pi_status(), operators_only=True)
+            if parking.random.random() < ANOMALY_PROBABILITY:
+                anomaly = parking.random_event()
+                parking.broadcast(anomaly, operators_only=True)
+                log(f"anomalie {anomaly['event']['type']} ({anomaly['event']['id']})")
 
     threading.Thread(target=loop, daemon=True).start()
     return stop
@@ -184,7 +227,7 @@ class RealtimeHandler(fake_api.Handler):
         self.log_request(101)
         self.close_connection = True
 
-        client = WebSocketClient(self.connection)
+        client = WebSocketClient(self.connection, fake_api.token_role(token) or "DRIVER")
         self.parking.clients.add(client)
         try:
             while True:

@@ -1,0 +1,95 @@
+/* Tableau de bord exploitant (/admin/dashboard.html).
+   Les couleurs des états (--spot-free, --spot-occupied, --spot-reserved) et la pastille .swatch
+   viennent de shared/css/parking-map.css : le tableau et le plan parlent la même langue. */
+
+/* base.css limite main à 640 px, ce qui convient aux pages de formulaire mais pas à un
+   tableau de bord : six indicateurs et un tableau de huit lignes ont besoin de place. */
+#dashboard { max-width: 1100px; display: flex; flex-direction: column; gap: 1.5rem; }
+
+/* Chiffres peut-être dépassés : le WebSocket est coupé. Même signal visuel que le plan. */
+#dashboard.stale .kpi-row,
+#dashboard.stale .spot-table { opacity: 0.55; filter: grayscale(0.6); }
+.kpi-row, .spot-table { transition: opacity 0.3s ease, filter 0.3s ease; }
+
+.section-title {
+  display: flex; align-items: center; gap: 0.75rem;
+  margin: 0 0 0.6rem; font-size: 1.05rem;
+}
+
+/* ---------- Indicateurs ---------- */
+
+.kpi-row {
+  display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none;
+  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+}
+.kpi {
+  display: flex; flex-direction: column; gap: 0.15rem;
+  padding: 0.9rem 1rem; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface);
+}
+.kpi strong { font-size: 1.9rem; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kpi span { color: var(--text-muted); font-size: 0.85rem; }
+.kpi-wide strong { color: var(--primary); }
+
+/* ---------- Disposition des panneaux ---------- */
+
+.panels { display: grid; gap: 1.5rem; align-items: start; }
+@media (min-width: 60rem) { .panels { grid-template-columns: 2fr 1fr; } }
+.side-panels { display: flex; flex-direction: column; gap: 1.5rem; }
+.panel {
+  padding: 1rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
+}
+
+/* ---------- Tableau des places ---------- */
+
+/* Sur un écran étroit, le tableau défile au lieu de déborder de la page. */
+.table-scroll { overflow-x: auto; }
+.spot-table { width: 100%; border-collapse: collapse; background: var(--surface); }
+.spot-table caption { text-align: left; }
+.spot-table th, .spot-table td {
+  padding: 0.55rem 0.7rem; text-align: left; border-bottom: 1px solid var(--border);
+}
+.spot-table thead th { font-size: 0.85rem; color: var(--text-muted); font-weight: 600; }
+.spot-table tbody th { font-variant-numeric: tabular-nums; }
+/* L'état et la durée tiennent sur une ligne : « à l'instant » coupé en deux se lit mal. */
+.spot-table td:nth-child(3), .spot-table td:nth-child(4) { white-space: nowrap; }
+.spot-table .swatch { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 50%; }
+/* La couleur ne porte jamais seule l'information : l'état est aussi écrit en toutes lettres. */
+.spot-table tr.overstay td:last-child { color: var(--alert); font-weight: 600; }
+
+.empty { color: var(--text-muted); font-style: italic; }
+
+/* ---------- Raspberry Pi ---------- */
+
+.pi-facts { display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 1rem; margin: 0 0 0.6rem; }
+.pi-facts dt { color: var(--text-muted); font-size: 0.9rem; }
+.pi-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+.badge.pi-online { border-color: var(--ok); color: var(--ok); }
+.badge.pi-offline { border-color: var(--alert); color: var(--alert); }
+.badge.pi-unknown { border-color: var(--border); color: var(--text-muted); }
+
+/* ---------- Alertes ---------- */
+
+.alert-list { margin: 0; padding: 0; list-style: none; }
+.alert-list li {
+  display: flex; gap: 0.6rem; padding: 0.4rem 0; border-bottom: 1px solid var(--border);
+  font-size: 0.92rem;
+}
+.alert-list li:last-child { border-bottom: none; }
+.alert-time { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---------- Accessibilité ---------- */
+
+/* Visible pour les lecteurs d'écran, pas à l'écran (légende du tableau). */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kpi-row, .spot-table { transition: none; }
+}
+
+/* Cartes de navigation : une colonne sur mobile, plusieurs sur grand écran. */
+#dashboard .cards { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }

@@ -29,7 +29,7 @@ frontend/
 │   └── js/home.js, js/login.js
 ├── back-office/                  # servi sur /admin/
 │   ├── index.html                # connexion opérateur (js/login.js)
-│   ├── dashboard.html            # tableau de bord
+│   ├── dashboard.html            # tableau de bord (js/dashboard.js, js/dashboard-model.js, css/dashboard.css)
 │   ├── live-map.html             # plan en temps réel
 │   ├── calibration.html          # dessin des polygones (js/calibration.js, js/spot-validation.js, css/calibration.css)
 │   └── offline.html, manifest.json, service-worker.js
@@ -69,6 +69,7 @@ Avec le vrai serveur (`server/`, `docs/installation-serveur.md`) : https://local
 ```bash
 node frontend/tools/test_spot_validation.js            # validation des polygones côté client
 node frontend/tools/test_realtime.mjs                  # module temps réel (faux WebSocket, fausse minuterie)
+node frontend/tools/test_dashboard_model.mjs           # calculs du tableau de bord exploitant
 python -m unittest frontend/tools/test_fake_api.py -v       # fausse API : fichiers des deux applications, auth, polygones
 python -m unittest frontend/tools/test_fake_realtime.py -v  # faux serveur temps réel (vrai WebSocket)
 ```
@@ -140,6 +141,43 @@ const realtime = connectMap(document.querySelector('#map svg'), {
 Test à la main avec `fake_realtime.py` : se connecter, ouvrir le plan, voir une place changer toutes les 2 s ; arrêter le serveur (« Reconnexion… », plan grisé), le relancer (« Temps réel : connecté », sans recharger la page).
 
 Limites : le dessin de `shared/js/live-map.js` est **provisoire** (remplacé par le plan généré depuis `GET /api/parking`) ; le module `realtime.js`, lui, reste.
+
+## Tableau de bord exploitant (`/admin/dashboard.html`)
+
+Contrat : `docs/contrats.md` §2.9. La page montre, en direct : les compteurs libres / occupées /
+réservées, le total, le taux d'occupation, le tableau des places avec leur durée dans l'état courant,
+le statut du Raspberry Pi et les anomalies reçues.
+
+**`GET /api/dashboard` n'est pas encore implémenté côté serveur.** Les chiffres sont donc calculés
+dans le navigateur à partir de `GET /api/spots` et du WebSocket, comme le prévoit le §2.4 tant que la
+partie réelle manque. Le jour où la route arrive, seul `buildDashboard()` change.
+
+Deux fichiers, séparés exprès :
+
+| Fichier | Rôle |
+|---|---|
+| `back-office/js/dashboard-model.js` | **tous les calculs, sans DOM** : résumé par état, taux d'occupation, durées, dépassement de durée, tri naturel des places (A2 avant A10), journal des alertes, lecture du statut du Pi. Testé dans Node. |
+| `back-office/js/dashboard.js` | câblage : abonnement à `realtime.js`, écriture dans la page. |
+
+Messages du WebSocket portant un champ `type` (§2.6, ajout validé au sprint 5), reçus par
+`onOtherMessage` et destinés aux exploitants seuls :
+
+- `{ "type": "event", "event": { … } }` → une ligne dans « Alertes » ;
+- `{ "type": "pi_status", "online": true, "fps": …, "cpu_temp": … }` → le panneau « Raspberry Pi ».
+
+Trois choix qui se voient à l'écran :
+
+- tant qu'aucun message `pi_status` n'est arrivé, le Pi est « **statut inconnu** », pas « hors ligne » :
+  une pastille rouge avant le premier message serait une fausse alerte ;
+- sur un parking vide, le taux d'occupation vaut « – » et non « 0 % » : aucune place n'est pas la même
+  chose que rien d'occupé ;
+- la couleur ne porte jamais seule l'information : l'état est aussi écrit en toutes lettres à côté de
+  la pastille.
+
+Essai à la main : `python frontend/tools/fake_realtime.py`, se connecter sur `/admin/` avec
+`operateur@exemple.tn` / `operateur123`. Le faux serveur envoie aussi, **aux exploitants seulement**,
+un `pi_status` toutes les 5 modifications et une anomalie de temps en temps. Arrêter le serveur :
+les chiffres grisent (« Reconnexion… ») ; le relancer : tout repart sans recharger la page.
 
 ## Régénérer les icônes
 
