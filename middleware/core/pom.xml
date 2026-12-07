@@ -20,7 +20,7 @@
         <dependency>
             <groupId>org.mongodb</groupId>
             <artifactId>mongodb-driver-sync</artifactId>
-            <version>5.15.0</version>
+            <version>5.16.0</version>
         </dependency>
 
         <!-- Client MQTT Eclipse Paho (MQTT 3.1.1). WildFly ne le fournit pas : il est embarqué dans api.war. -->
