@@ -40,13 +40,19 @@ frontend/
 │   ├── js/realtime.js            # état des places en temps réel (GET /api/spots + WebSocket), sans dessin
 │   ├── js/live-map.js            # plan SVG provisoire branché sur realtime.js
 │   ├── css/base.css, css/parking-map.css
-│   └── icons/                    # icônes 192, 512, maskable + generate_icons.py
-└── tools/                        # outils de test, jamais déployés
-    ├── fake_api.py               # fausse API : fichiers des deux applications, auth, polygones
-    ├── fake_realtime.py          # fausse API + GET /api/spots + WebSocket /api/ws/spots
-    ├── validate_spots.py         # vérifie un places.json sur le disque
-    ├── read_polygons.py          # relit les polygones enregistrés sur un serveur
-    └── test_*.py, test_*.js/mjs  # tests automatiques (lancés par la CI)
+│   └── icons/                    # icônes 192, 512, maskable (générées par GenerateIconsCli)
+└── tools/                        # module Maven de test, jamais déployé (Java, pas de Node ni de Python)
+    ├── pom.xml                   # module autonome (frontend-tools-tests), GraalVM JS + JUnit 5
+    ├── src/main/java/…frontendtools/
+    │   ├── FakeServer.java, FakeServerMain.java   # fausse API + temps réel (remplace fake_api.py/fake_realtime.py)
+    │   ├── ValidateSpotsCli.java                  # vérifie un places.json sur le disque (remplace validate_spots.py)
+    │   ├── ReadPolygonsCli.java                   # relit les polygones enregistrés sur un serveur (remplace read_polygons.py)
+    │   ├── GenerateIconsCli.java                  # génère les icônes (remplace generate_icons.py)
+    │   └── Json.java, Auth.java, Parking.java, HttpConnection.java, WebSocketFrame.java, WsClient.java, SpotValidation.java
+    └── src/test/java/…frontendtools/  # tests JUnit (lancés par la CI) ; FrontendScripts charge les vrais .js du
+        │                               # frontend dans un moteur GraalVM JS embarqué (sans Node.js)
+        ├── SpotValidationTest.java, DashboardModelTest.java, RealtimeTest.java   # testent les fichiers JS du frontend
+        └── FakeServerTest.java                                                  # teste FakeServer (HTTP + WebSocket)
 ```
 
 Chaque page dit à quelle application elle appartient : `<html data-app="front-office">` ou `data-app="back-office"`. `shared/js/session.js` en déduit le rôle accepté, les clés de session et la page de connexion.
@@ -54,25 +60,25 @@ Chaque page dit à quelle application elle appartient : `<html data-app="front-o
 ## Lancer en local (sans le vrai serveur)
 
 ```bash
-python frontend/tools/fake_realtime.py            # depuis la racine du dépôt ; Ctrl+C pour arrêter
+cd frontend/tools
+mvn -q compile exec:java -Dexec.mainClass=tn.supcom.smartparking.frontendtools.FakeServerMain  # Ctrl+C pour arrêter
 ```
 
 - Front office : http://localhost:8000/ → *Se connecter* avec `conducteur@exemple.tn` / `conducteur123` (ou créer un compte).
 - Back office : http://localhost:8000/admin/ → `operateur@exemple.tn` / `operateur123`.
 
-La fausse API sert les dossiers comme Nginx (`/`, `/admin/`, `/shared/`) et implémente `register`, `login`, `me`, `GET` et `PUT /api/config/polygons`, `GET /api/spots` et le WebSocket `/api/ws/spots` (un changement aléatoire toutes les 2 s). Bibliothèque standard de Python uniquement. Jetons de test acceptés en plus : `operator` et `driver`.
+La fausse API sert les dossiers comme Nginx (`/`, `/admin/`, `/shared/`) et implémente `register`, `login`, `me`, `GET` et `PUT /api/config/polygons`, `GET /api/spots` et le WebSocket `/api/ws/spots` (un changement aléatoire toutes les 2 s). Bibliothèque standard du JDK uniquement (pas de framework HTTP, pas de Node.js). Jetons de test acceptés en plus : `operator` et `driver`.
 
 Avec le vrai serveur (`server/`, `docs/installation-serveur.md`) : https://localhost/ et https://localhost/admin/.
 
 ## Tests automatiques
 
 ```bash
-node frontend/tools/test_spot_validation.js            # validation des polygones côté client
-node frontend/tools/test_realtime.mjs                  # module temps réel (faux WebSocket, fausse minuterie)
-node frontend/tools/test_dashboard_model.mjs           # calculs du tableau de bord exploitant
-python -m unittest frontend/tools/test_fake_api.py -v       # fausse API : fichiers des deux applications, auth, polygones
-python -m unittest frontend/tools/test_fake_realtime.py -v  # faux serveur temps réel (vrai WebSocket)
+cd frontend/tools
+mvn -q test
 ```
+
+Un seul module Maven (`frontend/tools`, JDK 25) couvre tout : `SpotValidationTest`, `DashboardModelTest` et `RealtimeTest` exécutent les **vrais** fichiers `.js` du frontend dans un moteur GraalVM JS embarqué dans la JVM (sans installer Node.js) ; `FakeServerTest` teste `FakeServer` (fichiers statiques, auth, polygones, `GET /api/spots`, WebSocket) avec un vrai client HTTP/WebSocket sur un port éphémère.
 
 Ils tournent aussi dans la CI (`.github/workflows/ci.yml`), avec une vérification de syntaxe de tous les fichiers JavaScript.
 
@@ -102,12 +108,12 @@ Page de l'opérateur pour indiquer au Pi où se trouvent les places sur l'image 
 
 Raccourcis : Entrée ferme le polygone, Retour arrière annule le dernier point, Échap efface le tracé.
 
-Relire ou vérifier un fichier :
+Relire ou vérifier un fichier (depuis `frontend/tools`) :
 
 ```bash
-python frontend/tools/read_polygons.py                                          # fausse API
-python frontend/tools/read_polygons.py --url https://localhost --cacert server/certs/ca.pem --token <jwt-operateur>
-python frontend/tools/validate_spots.py chemin/vers/places.json
+mvn -q compile exec:java -Dexec.mainClass=tn.supcom.smartparking.frontendtools.ReadPolygonsCli                       # fausse API
+mvn -q compile exec:java -Dexec.mainClass=tn.supcom.smartparking.frontendtools.ReadPolygonsCli -Dexec.args="--url https://localhost --token <jwt-operateur>"
+mvn -q compile exec:java -Dexec.mainClass=tn.supcom.smartparking.frontendtools.ValidateSpotsCli -Dexec.args="chemin/vers/places.json"
 ```
 
 Limites : le plan (A1 à B4) est écrit dans `calibration.js` et dans les outils (plus tard : `GET /api/config/layout`) ; un coin ne se déplace pas à la souris (« Modifier le tracé » ou redessiner). Ne pas versionner `places.json` ni les photos de test.
@@ -138,7 +144,7 @@ const realtime = connectMap(document.querySelector('#map svg'), {
 // realtime.spots (Map), realtime.status, realtime.stop()
 ```
 
-Test à la main avec `fake_realtime.py` : se connecter, ouvrir le plan, voir une place changer toutes les 2 s ; arrêter le serveur (« Reconnexion… », plan grisé), le relancer (« Temps réel : connecté », sans recharger la page).
+Test à la main avec `FakeServerMain` : se connecter, ouvrir le plan, voir une place changer toutes les 2 s ; arrêter le serveur (« Reconnexion… », plan grisé), le relancer (« Temps réel : connecté », sans recharger la page).
 
 Limites : le dessin de `shared/js/live-map.js` est **provisoire** (remplacé par le plan généré depuis `GET /api/parking`) ; le module `realtime.js`, lui, reste.
 
@@ -174,7 +180,7 @@ Trois choix qui se voient à l'écran :
 - la couleur ne porte jamais seule l'information : l'état est aussi écrit en toutes lettres à côté de
   la pastille.
 
-Essai à la main : `python frontend/tools/fake_realtime.py`, se connecter sur `/admin/` avec
+Essai à la main : lancer `FakeServerMain` (voir « Lancer en local » plus haut), se connecter sur `/admin/` avec
 `operateur@exemple.tn` / `operateur123`. Le faux serveur envoie aussi, **aux exploitants seulement**,
 un `pi_status` toutes les 5 modifications et une anomalie de temps en temps. Arrêter le serveur :
 les chiffres grisent (« Reconnexion… ») ; le relancer : tout repart sans recharger la page.
@@ -182,6 +188,6 @@ les chiffres grisent (« Reconnexion… ») ; le relancer : tout repart sans rec
 ## Régénérer les icônes
 
 ```bash
-pip install pillow
-python frontend/shared/icons/generate_icons.py
+cd frontend/tools
+mvn -q compile exec:java -Dexec.mainClass=tn.supcom.smartparking.frontendtools.GenerateIconsCli
 ```

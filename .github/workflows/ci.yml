@@ -3,7 +3,7 @@
 #
 # Jobs:
 #   middleware  Maven build + JUnit tests of iam, core and api (JDK 21)
-#   frontend    tests of the PWA JavaScript modules and of the local test tools
+#   frontend    tests of the PWA JavaScript modules and of the local test tools (JDK 25, no Node.js)
 #   docker      builds the WildFly image and checks server/docker-compose.yml
 #   iot         tests of the occupancy computation (shapely only, no model)
 
@@ -51,32 +51,34 @@ jobs:
           retention-days: 7
 
   frontend:
-    name: Frontend (JS + Python tests)
+    name: Frontend (Maven + JUnit, no Node.js/Python)
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend/tools
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-java@v4
         with:
-          node-version: '22'
+          distribution: temurin
+          java-version: '25'
+          cache: maven
 
-      - uses: actions/setup-python@v7
+      # SpotValidationTest, DashboardModelTest et RealtimeTest exécutent les vrais fichiers .js du
+      # frontend dans un moteur GraalVM JS embarqué dans la JVM (sans Node.js) ; JsSyntaxTest
+      # vérifie la syntaxe de tous les autres fichiers JS ; FakeServerTest teste le faux serveur
+      # HTTP + WebSocket qui remplace fake_api.py/fake_realtime.py.
+      - name: Build and run the tests
+        run: mvn -B -ntp clean test
+
+      - name: Keep the test reports when something fails
+        if: failure()
+        uses: actions/upload-artifact@v4
         with:
-          python-version: '3.12'
-
-      - name: JavaScript tests
-        run: |
-          node frontend/tools/test_spot_validation.js
-          node frontend/tools/test_realtime.mjs
-          node frontend/tools/test_dashboard_model.mjs
-
-      - name: Syntax check of every JavaScript file (front office, back office, shared)
-        run: find frontend -name '*.js' -o -name '*.mjs' | xargs -n 1 node --check
-
-      - name: Python tests (fake API and fake real-time server)
-        run: |
-          python -m unittest -v frontend/tools/test_fake_api.py
-          python -m unittest -v frontend/tools/test_fake_realtime.py
+          name: frontend-surefire-reports
+          path: frontend/tools/target/surefire-reports/
+          retention-days: 7
 
   docker:
     name: Docker (image build + compose check)
