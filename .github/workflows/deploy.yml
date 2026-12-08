@@ -50,7 +50,7 @@ jobs:
           # Fixed tag = the commit: the VM always runs a known, reproducible image.
           echo "image=ghcr.io/$repo/wildfly:$sha" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.names.outputs.sha }}
 
