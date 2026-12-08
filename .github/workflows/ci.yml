@@ -44,7 +44,7 @@ jobs:
 
       - name: Keep the test reports when something fails
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: surefire-reports
           path: middleware/*/target/surefire-reports/
@@ -74,7 +74,7 @@ jobs:
 
       - name: Keep the test reports when something fails
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-surefire-reports
           path: frontend/tools/target/surefire-reports/
