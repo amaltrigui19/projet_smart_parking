@@ -78,7 +78,8 @@ Le serveur vérifie le rôle à chaque appel d'API : un conducteur n'accède jam
 │   ├── iam/      #   identité et accès : comptes, mots de passe, JWT, rôles
 │   ├── core/     #   métier : places, réservations, guidage, alertes, MongoDB, MQTT
 │   └── api/      #   routes REST (api.war)
-├── server/       # Infrastructure : Docker Compose, Nginx (HTTPS), Mosquitto (TLS), MongoDB, scripts de la VM
+├── server/       # Scripts de test contre un serveur lancé, et les fichiers mongosh
+├── infra/        # Installation (systemd, sans Docker) et déploiement de la VM
 ├── iot/          # Raspberry Pi : caméra, détection YOLO, occupation, client MQTT
 ├── docs/         # User stories, contrats (MQTT, API, push, plan), installation, UML, manuel
 └── README.md
@@ -104,17 +105,18 @@ Le format du fichier des places (polygones) est illustré par `iot/places.exempl
 
 **Serveur en ligne : https://smartparking-supcom.duckdns.org** (VM AWS eu-north-1, HTTPS Let's Encrypt). Il sert le front office des conducteurs (`/`), le back office des opérateurs (`/admin/`) et l'API (`/api`). Chaque push sur `main` est testé puis déployé par GitHub Actions (voir [`server/README.md`](server/README.md), CI/CD).
 
-Tout le serveur (Nginx en HTTPS, Mosquitto en TLS, MongoDB, WildFly) se lance avec Docker, en local comme sur la VM cloud :
+Tout le serveur (WildFly, Mosquitto en TLS, MongoDB) tourne en natif, sans Docker (`systemd`),
+installé par [`infra/`](infra/README.md). Pour tester en local, certificat HTTPS avec
+[mkcert](https://github.com/FiloSottile/mkcert) (voir [`server/README.md`](server/README.md)) :
 
 ```bash
-cp server/.env.example server/.env        # puis remplir les mots de passe
-./server/scripts/generate-certificates.sh
 ./server/scripts/generate-jwt-keys.sh
-cd server && docker compose up -d --build
-cd .. && ./server/scripts/check-server.sh     # → "Tout fonctionne."
+mkcert -install && mkcert localhost 127.0.0.1
+MQTT_PASSWORD_PI=... MQTT_PASSWORD_SERVER=... MONGO_USER=... MONGO_PASSWORD=... \
+  ./server/scripts/check-server.sh     # → "Tout fonctionne."
 ```
 
-Procédure complète (voie locale, VM AWS réellement installée, passage à Docker au sprint 2) : [`docs/installation-serveur.md`](docs/installation-serveur.md).
+Procédure complète : [`docs/installation-sans-docker.md`](docs/installation-sans-docker.md) (construction Maven), [`infra/README.md`](infra/README.md) (installation et déploiement de la VM), [`server/README.md`](server/README.md) (scripts de test, CI/CD).
 
 ## Planning (10 sprints)
 
