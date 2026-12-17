@@ -1,0 +1,21 @@
+{
+  "modele_depart": "yolo11n.pt",
+  "epochs_max": 50,
+  "patience": 10,
+  "imgsz": 640,
+  "batch": 16,
+  "seed": 42,
+  "ultralytics": "8.4.245",
+  "validation": {
+    "mAP50": 0.9891,
+    "mAP50-95": 0.8334,
+    "precision": 0.9931,
+    "rappel": 0.9829
+  },
+  "test": {
+    "mAP50": 0.9766,
+    "mAP50-95": 0.7556,
+    "precision": 0.9782,
+    "rappel": 0.9526
+  }
+}
