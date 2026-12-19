@@ -6,8 +6,10 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Pattern;
 
 /**
@@ -25,11 +27,13 @@ final class Auth {
 
     static final class User {
         final String id;
-        final String name;
+        volatile String name;
         final String email;
-        final String role;
-        final boolean active = true;
+        volatile String role;
+        volatile boolean active = true;
         final String passwordHash;
+        final String createdAt = Parking.now();
+        final List<Permission> permissions = new CopyOnWriteArrayList<>();
 
         User(String id, String name, String email, String role, String passwordHash) {
             this.id = id;
@@ -38,6 +42,10 @@ final class Auth {
             this.role = role;
             this.passwordHash = passwordHash;
         }
+    }
+
+    /** Autorisation PMR ou électrique (contrat §2.11) ; end = null : sans fin. */
+    record Permission(String id, String type, String start, String end) {
     }
 
     Auth() {
@@ -72,7 +80,7 @@ final class Auth {
         }
     }
 
-    private static String randomHex(int bytes) {
+    static String randomHex(int bytes) {
         byte[] b = new byte[bytes];
         RANDOM.nextBytes(b);
         StringBuilder hex = new StringBuilder(bytes * 2);
@@ -147,7 +155,10 @@ final class Auth {
         synchronized (Json.LOCK) {
             payload = readToken(token);
         }
-        return payload == null ? null : (String) payload.get("role");
+        if (payload == null) return null;
+        User u = userById((String) payload.get("sub"));
+        if (u != null) return u.active ? u.role : null; // compte désactivé : jetons en cours refusés (§2.11)
+        return (String) payload.get("role");
     }
 
     User userById(String id) {
