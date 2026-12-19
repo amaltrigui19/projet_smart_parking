@@ -98,6 +98,20 @@ final class Parking {
             + ",\"max_duration_min\":" + s.get("max_duration_min") + "}";
     }
 
+    /** Type et durée maximale d'une place (contrat §2.10) ; null = inchangé. JSON de la place, ou null si inconnue. */
+    String configureSpot(String id, String type, Integer maxDurationMin) {
+        lock.lock();
+        try {
+            Map<String, Object> spot = spots.get(id);
+            if (spot == null) return null;
+            if (type != null) spot.put("type", type);
+            if (maxDurationMin != null) spot.put("max_duration_min", maxDurationMin);
+            return spotJson(spot);
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** Change l'état d'une place au hasard ; renvoie le message du contrat §1.4 (JSON). */
     String randomChange() {
         String spotId;

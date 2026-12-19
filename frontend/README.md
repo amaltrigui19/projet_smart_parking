@@ -8,7 +8,7 @@ Deux applications web progressives **séparées** (HTML, CSS, JavaScript, module
 | Adresse | `/` (`https://smartparking-supcom.duckdns.org/`) | `/admin/` (`https://smartparking-supcom.duckdns.org/admin/`) |
 | Dossier | `front-office/` | `back-office/` |
 | Comptes acceptés | `DRIVER` uniquement (inscription possible) | `OPERATOR` uniquement, connexion propre, pas d'inscription |
-| Contenu | accueil, connexion et inscription, espace conducteur, plan en temps réel ; puis réservation et guidage | tableau de bord, plan en temps réel, calibration des places ; puis alertes, comptes, statistiques |
+| Contenu | accueil, connexion et inscription, espace conducteur, plan en temps réel ; puis réservation et guidage | tableau de bord, plan en temps réel, calibration, configuration, comptes et autorisations ; puis alertes, statistiques |
 | Service worker | `/service-worker.js` (portée `/`, ignore `/admin/`) | `/admin/service-worker.js` (portée `/admin/`) |
 | Session | `sessionStorage`, clés `sp.driver.*` | `sessionStorage`, clés `sp.operator.*` |
 
@@ -32,6 +32,9 @@ frontend/
 │   ├── dashboard.html            # tableau de bord (js/dashboard.js, js/dashboard-model.js, css/dashboard.css)
 │   ├── live-map.html             # plan en temps réel
 │   ├── calibration.html          # dessin des polygones (js/calibration.js, js/spot-validation.js, css/calibration.css)
+│   ├── config.html               # configuration : places, zones, tarif et délais (js/config.js, js/config-model.js)
+│   ├── users.html                # comptes et autorisations (js/users.js, js/users-model.js)
+│   ├── js/admin-ui.js, css/management.css   # communs à config.html et users.html
 │   └── offline.html, manifest.json, service-worker.js
 ├── shared/                       # servi sur /shared/, utilisé par les deux applications
 │   ├── js/session.js             # session : JWT, rôle de l'application, appels à l'API, connexion, déconnexion
@@ -45,14 +48,16 @@ frontend/
     ├── pom.xml                   # module autonome (frontend-tools-tests), GraalVM JS + JUnit 5
     ├── src/main/java/…frontendtools/
     │   ├── FakeServer.java, FakeServerMain.java   # fausse API + temps réel (remplace fake_api.py/fake_realtime.py)
+    │   ├── AdminRoutes.java                       # routes de configuration et de comptes de la fausse API
     │   ├── ValidateSpotsCli.java                  # vérifie un places.json sur le disque (remplace validate_spots.py)
     │   ├── ReadPolygonsCli.java                   # relit les polygones enregistrés sur un serveur (remplace read_polygons.py)
     │   ├── GenerateIconsCli.java                  # génère les icônes (remplace generate_icons.py)
     │   └── Json.java, Auth.java, Parking.java, HttpConnection.java, WebSocketFrame.java, WsClient.java, SpotValidation.java
     └── src/test/java/…frontendtools/  # tests JUnit (lancés par la CI) ; FrontendScripts charge les vrais .js du
         │                               # frontend dans un moteur GraalVM JS embarqué (sans Node.js)
-        ├── SpotValidationTest.java, DashboardModelTest.java, RealtimeTest.java   # testent les fichiers JS du frontend
-        └── FakeServerTest.java                                                  # teste FakeServer (HTTP + WebSocket)
+        ├── SpotValidationTest.java, DashboardModelTest.java, RealtimeTest.java,
+        │   ConfigModelTest.java, UsersModelTest.java                          # testent les fichiers JS du frontend
+        └── FakeServerTest.java, AdminRoutesTest.java                            # testent FakeServer (HTTP + WebSocket)
 ```
 
 Chaque page dit à quelle application elle appartient : `<html data-app="front-office">` ou `data-app="back-office"`. `shared/js/session.js` en déduit le rôle accepté, les clés de session et la page de connexion.
@@ -67,7 +72,7 @@ mvn -q compile exec:java -Dexec.mainClass=tn.supcom.smartparking.frontendtools.F
 - Front office : http://localhost:8000/ → *Se connecter* avec `conducteur@exemple.tn` / `conducteur123` (ou créer un compte).
 - Back office : http://localhost:8000/admin/ → `operateur@exemple.tn` / `operateur123`.
 
-La fausse API sert les dossiers comme Nginx (`/`, `/admin/`, `/shared/`) et implémente `register`, `login`, `me`, `GET` et `PUT /api/config/polygons`, `GET /api/spots` et le WebSocket `/api/ws/spots` (un changement aléatoire toutes les 2 s). Bibliothèque standard du JDK uniquement (pas de framework HTTP, pas de Node.js). Jetons de test acceptés en plus : `operator` et `driver`.
+La fausse API sert les dossiers comme Nginx (`/`, `/admin/`, `/shared/`) et implémente `register`, `login`, `me`, `GET` et `PUT /api/config/polygons`, `GET /api/spots`, `GET /api/parking`, la configuration (`/api/config/layout`, `/spots/{id}`, `/settings`), les comptes (`/api/users`) et le WebSocket `/api/ws/spots` (un changement aléatoire toutes les 2 s). La configuration et les comptes sont gardés en mémoire : un redémarrage les remet à zéro. Bibliothèque standard du JDK uniquement (pas de framework HTTP, pas de Node.js). Jetons de test acceptés en plus : `operator` et `driver`.
 
 Avec le vrai serveur (`server/`, `docs/installation-serveur.md`) : https://localhost/ et https://localhost/admin/.
 
@@ -78,7 +83,7 @@ cd frontend/tools
 mvn -q test
 ```
 
-Un seul module Maven (`frontend/tools`, JDK 25) couvre tout : `SpotValidationTest`, `DashboardModelTest` et `RealtimeTest` exécutent les **vrais** fichiers `.js` du frontend dans un moteur GraalVM JS embarqué dans la JVM (sans installer Node.js) ; `FakeServerTest` teste `FakeServer` (fichiers statiques, auth, polygones, `GET /api/spots`, WebSocket) avec un vrai client HTTP/WebSocket sur un port éphémère.
+Un seul module Maven (`frontend/tools`, JDK 25) couvre tout : `SpotValidationTest`, `DashboardModelTest`, `ConfigModelTest`, `UsersModelTest` et `RealtimeTest` exécutent les **vrais** fichiers `.js` du frontend dans un moteur GraalVM JS embarqué dans la JVM (sans installer Node.js) ; `FakeServerTest` teste `FakeServer` (fichiers statiques, auth, polygones, `GET /api/spots`, WebSocket) avec un vrai client HTTP/WebSocket sur un port éphémère ; `AdminRoutesTest` teste la configuration et les comptes, et vérifie que chaque fichier de `SHELL` (service worker du back office) existe.
 
 Ils tournent aussi dans la CI (`.github/workflows/ci.yml`), avec une vérification de syntaxe de tous les fichiers JavaScript.
 
@@ -184,6 +189,39 @@ Essai à la main : lancer `FakeServerMain` (voir « Lancer en local » plus haut
 `operateur@exemple.tn` / `operateur123`. Le faux serveur envoie aussi, **aux exploitants seulement**,
 un `pi_status` toutes les 5 modifications et une anomalie de temps en temps. Arrêter le serveur :
 les chiffres grisent (« Reconnexion… ») ; le relancer : tout repart sans recharger la page.
+
+## Configuration du parking (`/admin/config.html`)
+
+Contrat : `docs/contrats.md` §2.10 et §4.3. Trois parties :
+
+| Partie | Lecture | Enregistrement |
+|---|---|---|
+| Places : type et durée maximale (clic sur le plan ou « Modifier » dans le tableau) | `GET /api/config/layout` + `GET /api/spots` | `PATCH /api/config/spots/{id}` |
+| Zones interdites : nom et rectangle en cm (ajouter, modifier, supprimer) | `GET /api/config/layout` | `PUT /api/config/layout` (plan complet) |
+| Tarif et délais | `GET /api/config/settings` | `PATCH /api/config/settings` |
+
+- Les `PATCH` n'envoient que les champs modifiés.
+- Une zone a **deux descriptions**, reliées par son nom : le rectangle en centimètres (cette page) et le contour en pixels vu par la caméra (calibration). Changer l'une ne change pas l'autre.
+- Pour montrer une alerte `overstay` pendant la démo : mettre la durée maximale d'une place à 2 minutes.
+- Si le serveur n'a pas encore `/api/config/layout`, le plan est lu avec `GET /api/parking` et les zones passent en lecture seule.
+
+## Comptes et autorisations (`/admin/users.html`)
+
+Contrat : `docs/contrats.md` §2.11. Liste des comptes avec recherche et filtres (faits dans le navigateur), création d'un compte (conducteur ou opérateur), changement de nom et de rôle, désactivation, autorisations PMR et électriques avec une date de fin facultative.
+
+- Un opérateur ne peut ni désactiver son propre compte, ni changer son propre rôle : les champs sont bloqués, et le serveur le refuse aussi (`409 action_not_allowed`).
+- Désactiver un compte, donner le rôle opérateur et retirer une autorisation demandent une confirmation.
+- Il n'y a pas de suppression de compte ni de changement de mot de passe : le contrat n'a pas de route pour cela.
+
+**Comportements provisoires** de la fausse API, non précisés par le contrat et à valider avec Amal (marqués `PROVISOIRE` dans `AdminRoutes.java`) :
+
+- `PATCH /api/config/spots/{id}` : valeur invalide → `400 invalid_config` ; la réponse `200` est la place au format de `GET /api/spots` ; gardé en mémoire seulement.
+- `PATCH /api/users/{id}` : seuls `name`, `role` et `active` ; `email` ou `password` → `400 invalid_request`. Compte désactivé : connexion → `403 account_disabled`, jetons en cours → `401`.
+- Autorisations : fin déjà passée → `400 invalid_request` ; une autorisation expirée n'en bloque pas une nouvelle ; doublon non expiré (même compte, même type) → `409 permission_already_exists` ; permis aussi pour un compte `OPERATOR`.
+
+**État du serveur :** ces routes (§2.10 sauf les polygones, et §2.11) ne sont pas encore sur `main`. En attendant, les deux pages se testent avec `FakeServerMain` ; sur le vrai serveur, elles affichent « fonction pas encore disponible ».
+
+Essai à la main : se connecter sur `/admin/` avec `operateur@exemple.tn`, ouvrir « Comptes et autorisations », désactiver `conducteur@exemple.tn`, puis essayer de se connecter avec ce compte sur `/login.html` (« Ce compte est désactivé »).
 
 ## Régénérer les icônes
 
