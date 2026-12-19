@@ -8,7 +8,7 @@ import tn.supcom.smartparking.core.model.PermissionType;
 /** Storage of accessible/electric permissions. Implemented with MongoDB by {@link MongoPermissionRepository}. */
 public interface PermissionRepository {
 
-    /** Saves a new permission and returns it with its id ("aut_…"). */
+    /** Saves a new permission and returns it with its id ("perm_…"). */
     Permission create(Permission permission);
 
     /** All permissions of a user (expired ones included), newest first. */

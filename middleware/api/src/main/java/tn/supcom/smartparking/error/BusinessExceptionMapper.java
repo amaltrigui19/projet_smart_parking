@@ -4,6 +4,7 @@ import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.ExceptionMapper;
 import jakarta.ws.rs.ext.Provider;
 import tn.supcom.smartparking.core.exception.BusinessException;
+import tn.supcom.smartparking.core.exception.ConflictException;
 import tn.supcom.smartparking.core.exception.NotFoundException;
 
 /** Maps the business errors of core to HTTP responses in the contract format. */
@@ -12,7 +13,17 @@ public class BusinessExceptionMapper implements ExceptionMapper<BusinessExceptio
 
     @Override
     public Response toResponse(BusinessException e) {
-        int status = e instanceof NotFoundException ? 404 : 400;
-        return ErrorResponses.of(status, e.code(), e.getMessage());
+        return ErrorResponses.of(status(e), e.code(), e.getMessage());
+    }
+
+    /** 404 for a missing resource, 409 for a clash with the current state, 400 otherwise (contract §2.1). */
+    static int status(BusinessException e) {
+        if (e instanceof NotFoundException) {
+            return 404;
+        }
+        if (e instanceof ConflictException) {
+            return 409;
+        }
+        return 400;
     }
 }
