@@ -1,0 +1,95 @@
+/* Pages de gestion du back office : configuration (config.html) et comptes (users.html).
+   Complète shared/css/base.css. Les couleurs des types sont proches de celles de la calibration. */
+:root {
+  --type-standard: #3fb3b3;
+  --type-accessible: #7ba3f5;
+  --type-electric: #e3b341;
+  --type-zone: #e5534b;
+  --plan-ground: #e3e7e5;
+}
+@media (prefers-color-scheme: dark) { :root { --plan-ground: #2b3836; color-scheme: dark; } }
+
+main.management { max-width: 1100px; display: flex; flex-direction: column; gap: 2rem; }
+.management .page-intro p { margin: 0; }
+.management h3 { margin: 0 0 0.75rem; font-size: 1.15rem; }
+.management h4 { margin: 0; font-size: 1rem; }
+.management a { color: var(--primary); }
+.management .note { color: var(--text-muted); margin: 0.25rem 0 0.75rem; }
+.count { color: var(--text-muted); font-weight: 400; }
+
+/* minmax(0, …) : un tableau large défile dans sa colonne au lieu d'élargir la page. */
+.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+@media (min-width: 52rem) {
+  .split { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .split-wide { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+}
+.panel { padding: 1rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.panel h4:not(:first-child) { margin-top: 1.25rem; }
+
+/* ---------- Formulaires ---------- */
+.management .form select {
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg); color: var(--text); font: inherit; font-weight: 400;
+}
+.management .form select:focus-visible { outline: 3px solid var(--primary); outline-offset: 1px; }
+.management .form input, .management .form select { width: 100%; min-width: 0; }
+.management .form :disabled { opacity: 0.6; cursor: not-allowed; }
+.management .form label { align-content: start; }
+.management .form .check { display: flex; align-items: center; gap: 0.5rem; }
+.management .form .check input { width: auto; }
+.field-grid { display: grid; gap: 14px; align-items: end; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); }
+#settings-form .field-grid { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.filters { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); margin-bottom: 0.75rem; }
+.button-secondary.danger { color: var(--alert); border-color: var(--alert); }
+.button-secondary.small { padding: 4px 10px; font-size: 0.9rem; }
+.management .message { margin: 0.75rem 0 0; }
+.management .message p { margin: 0; }
+
+/* ---------- Tableaux et listes ---------- */
+/* position : sans elle, le texte .sr-only (en absolu) sort du cadre et élargit la page sur mobile. */
+.table-scroll { position: relative; overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; }
+.table th, .table td { padding: 0.55rem 0.7rem; text-align: left; border-bottom: 1px solid var(--border); }
+.table thead th { font-size: 0.85rem; color: var(--text-muted); }
+.table td:last-child { text-align: right; }
+.table .selected { background: var(--surface); box-shadow: inset 3px 0 var(--primary); }
+.table .email { display: block; font-weight: 400; font-size: 0.85rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.table .disabled { color: var(--alert); }
+.item-list { margin: 0; padding: 0; list-style: none; }
+.item-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border); }
+.item-list .item-text { flex: 1 1 10rem; }
+
+/* Téléphone : les autorisations se lisent dans « Gérer », qui doit rester visible sans défiler. */
+@media (max-width: 40rem) {
+  #user-rows td:nth-child(4), .split-wide th:nth-child(4) { display: none; }
+  .split-wide .table th, .split-wide .table td { padding: 0.5rem 0.3rem; font-size: 0.9rem; }
+}
+/* Titre qui reçoit le focus par le script (lecteurs d'écran) : ce n'est pas un élément à activer. */
+#edit-title:focus { outline: none; }
+
+/* ---------- Plan ---------- */
+.plan svg { display: block; width: 100%; height: auto; }
+.plan .ground { fill: var(--plan-ground); }
+.plan .zone { fill: var(--type-zone); fill-opacity: 0.3; stroke: var(--type-zone); stroke-width: 0.25; stroke-dasharray: 0.8 0.6; }
+.plan .zone-name { fill: var(--text); font: 1.6px system-ui, sans-serif; text-anchor: middle; dominant-baseline: middle; }
+.plan .spot { cursor: pointer; }
+.plan .spot text { fill: #10201f; font: bold 2.2px system-ui, sans-serif; text-anchor: middle; pointer-events: none; }
+.plan .spot .duration { font: 1.25px system-ui, sans-serif; }
+.plan .spot:focus { outline: none; }
+.plan .spot:focus-visible rect, .plan .spot[aria-pressed="true"] rect { stroke: var(--text); stroke-width: 0.6; }
+.plan .type-standard rect { fill: var(--type-standard); }
+.plan .type-accessible rect { fill: var(--type-accessible); }
+.plan .type-electric rect { fill: var(--type-electric); }
+.plan-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1.25rem; margin: 0.75rem 0 0; padding: 0; list-style: none; font-size: 0.9rem; }
+.plan-legend li { display: flex; align-items: center; gap: 0.4rem; }
+.type-swatch { width: 0.9rem; height: 0.9rem; border-radius: 3px; }
+.type-swatch.type-standard { background: var(--type-standard); }
+.type-swatch.type-accessible { background: var(--type-accessible); }
+.type-swatch.type-electric { background: var(--type-electric); }
+.type-swatch.type-zone { background: var(--type-zone); }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
