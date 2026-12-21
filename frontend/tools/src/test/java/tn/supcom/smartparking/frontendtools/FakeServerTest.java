@@ -88,7 +88,7 @@ final class FakeServerTest {
         }
     }
 
-    // ---------- Fichiers statiques : même disposition que Nginx ----------
+    // ---------- Fichiers statiques : même disposition que WildFly ----------
 
     @Test
     @Order(1)

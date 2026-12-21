@@ -25,7 +25,7 @@ import javax.net.ssl.X509TrustManager;
 
 /**
  * TLS of the MQTT connection: certificate checked against the JVM authorities plus an optional local CA,
- * and name checked against a configured name instead of the Docker host name ("mqtt").
+ * and name checked against a configured name instead of the host name used to connect.
  */
 final class MqttTls {
 

@@ -15,11 +15,10 @@ iot/photos_test/
 iot/places.json
 .env
 
-# Serveur (server/) : certificats, clés et secrets jamais dans Git
-server/certs/
-server/certbot-www/
+# Serveur (server/) : clés et secrets jamais dans Git
 # Clés RSA des JWT (scripts/generate-jwt-keys.sh, server/jwt/keys/<kid>.pem) : les clés privées signent les jetons
 server/jwt/
+# Certificats locaux (mkcert) : jamais dans Git
 *.pem
 *.key
 

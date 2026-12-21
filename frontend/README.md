@@ -72,7 +72,7 @@ mvn -q compile exec:java -Dexec.mainClass=tn.supcom.smartparking.frontendtools.F
 - Front office : http://localhost:8000/ → *Se connecter* avec `conducteur@exemple.tn` / `conducteur123` (ou créer un compte).
 - Back office : http://localhost:8000/admin/ → `operateur@exemple.tn` / `operateur123`.
 
-La fausse API sert les dossiers comme Nginx (`/`, `/admin/`, `/shared/`) et implémente `register`, `login`, `me`, `GET` et `PUT /api/config/polygons`, `GET /api/spots`, `GET /api/parking`, la configuration (`/api/config/layout`, `/spots/{id}`, `/settings`), les comptes (`/api/users`) et le WebSocket `/api/ws/spots` (un changement aléatoire toutes les 2 s). La configuration et les comptes sont gardés en mémoire : un redémarrage les remet à zéro. Bibliothèque standard du JDK uniquement (pas de framework HTTP, pas de Node.js). Jetons de test acceptés en plus : `operator` et `driver`.
+La fausse API sert les dossiers comme WildFly (`/`, `/admin/`, `/shared/`) et implémente `register`, `login`, `me`, `GET` et `PUT /api/config/polygons`, `GET /api/spots`, `GET /api/parking`, la configuration (`/api/config/layout`, `/spots/{id}`, `/settings`), les comptes (`/api/users`) et le WebSocket `/api/ws/spots` (un changement aléatoire toutes les 2 s). La configuration et les comptes sont gardés en mémoire : un redémarrage les remet à zéro. Bibliothèque standard du JDK uniquement (pas de framework HTTP, pas de Node.js). Jetons de test acceptés en plus : `operator` et `driver`.
 
 Avec le vrai serveur (`server/`, `docs/installation-serveur.md`) : https://localhost/ et https://localhost/admin/.
 

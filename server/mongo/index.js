@@ -3,7 +3,7 @@
 // Les noms et options sont IDENTIQUES à ceux des DAO Java (middleware/core et middleware/iam) :
 // si on change l'un, il faut changer l'autre, sinon MongoDB refuse avec « IndexOptionsConflict ».
 //
-// Usage : ./server/scripts/run-mongo.sh server/mongo/index.js
+// Usage : mongosh "<URI de la base>" --file server/mongo/index.js
 
 // Une réservation est « ouverte » tant qu'elle est active ou in_progress (contrat §2.8).
 const OPEN = { state: { $in: ["active", "in_progress"] } };

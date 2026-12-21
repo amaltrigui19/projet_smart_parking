@@ -15,9 +15,7 @@
     <name>Smart Parking - Frontend (ROOT.war)</name>
 
     <!-- Les deux PWA servies par WildFly sous le contexte « / ».
-         Avant, ce WAR était assemblé à la main par des COPY du Dockerfile : seul Docker savait
-         le construire. Maintenant c'est Maven, comme api.war, donc « mvn package » suffit et le
-         déploiement sans Docker (installation native sur la VM) est possible.
+         Construit par Maven, comme api.war : l'installation native sur la VM en a besoin.
 
          Les fichiers du frontend ne sont PAS recopiés ici : le plugin WAR les prend là où ils
          sont, dans frontend/ à la racine du dépôt. Un seul exemplaire, pas de synchronisation.

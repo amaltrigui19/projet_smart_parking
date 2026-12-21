@@ -17,7 +17,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 /**
  * Single MongoDB connection shared by every repository.
  * Settings come from MicroProfile Config, i.e. the WildFly environment variables set in
- * server/docker-compose.yml. Same variable names as the IAM module (MONGO_HOST, MONGO_USER…).
+ * infra/50-wildfly.sh. Same variable names as the IAM module (MONGO_HOST, MONGO_USER…).
  */
 @ApplicationScoped
 public class MongoConnection {

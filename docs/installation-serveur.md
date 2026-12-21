@@ -1,5 +1,7 @@
 # Installation du serveur
 
+> **Document historique.** Il décrit l'ancienne installation avec Docker et Nginx, abandonnée à la demande de l'encadrant. Installation actuelle : [`infra/README.md`](../infra/README.md).
+
 Rédaction : Maissa (sprint 1, VM et HTTPS) et Eya (sprint 2, stack Docker sur la VM) · Remplace `docs/installation-vm.md` prévu dans `repartition_travail.md`
 
 > **État actuel (vérifié le 10 novembre 2026)**

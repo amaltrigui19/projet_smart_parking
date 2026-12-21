@@ -164,7 +164,7 @@ final class FakeServer {
         }
     }
 
-    // ---------- Fichiers statiques : même disposition que Nginx ----------
+    // ---------- Fichiers statiques : même disposition que WildFly ----------
 
     private void serveStatic(HttpConnection conn) throws IOException {
         String urlPath = conn.path;

@@ -7,7 +7,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 /**
  * Connection to the Mosquitto broker (contract §5.1 and §5.3), read through MicroProfile Config,
- * i.e. the WildFly environment variables of server/docker-compose.yml.
+ * i.e. the WildFly environment variables set by infra/50-wildfly.sh.
  */
 @ApplicationScoped
 public class MqttSettings {
@@ -36,14 +36,14 @@ public class MqttSettings {
 
     /**
      * Extra certificate authority (PEM) trusted for the broker, on top of the JVM ones: the local CA of
-     * scripts/generate-certificates.sh. Ignored if the file does not exist (Let's Encrypt on the VM).
+     * the broker before Let's Encrypt is set up. Ignored if the file does not exist (Let's Encrypt on the VM).
      */
     @Inject
     @ConfigProperty(name = "MQTT_TLS_CA_FILE", defaultValue = "/opt/smartparking/certs/ca.pem")
     String caFile;
 
     /**
-     * Name that the broker certificate must contain. WildFly reaches the broker as "mqtt" inside Docker,
+     * Name that the broker certificate must contain. WildFly reaches the broker as "localhost" on the VM,
      * but the Let's Encrypt certificate of the VM only names the domain: set it to DOMAIN.
      * Empty: the host name ({@code MQTT_HOST}) is checked.
      */

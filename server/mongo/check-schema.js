@@ -2,7 +2,7 @@
 // et la base refuse une deuxième réservation ouverte. À lancer après index.js et examples.js.
 // Ne laisse aucune trace : les documents de test sont supprimés à la fin.
 //
-// Usage : ./server/scripts/run-mongo.sh server/mongo/check-schema.js
+// Usage : mongosh "<URI de la base>" --file server/mongo/check-schema.js
 
 let ok = 0;
 let failures = 0;
