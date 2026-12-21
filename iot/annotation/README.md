@@ -20,6 +20,7 @@ Le **lot 1** est terminé et rangé dans le dossier Google Drive de l'équipe (s
 | `vues_toycar.csv`, `exclusions_toycar.txt`, `corrections/` | Tri et corrections manuelles des images toy-car du lot 1 (section 6) |
 | `generer_lot2.py` | Génère le **lot 2 synthétique** : vraies voitures miniatures collées sur la maquette dessinée (section 6) |
 | `exclusions_decoupes.txt` | Voitures découpées écartées par `generer_lot2.py` |
+| `plans_validation.py` | Plan des places de chaque image de validation `maquette_` (recalage sur le fond imprimé) et `synth_s0_` (rejeu du lot 2), pour `tune_thresholds.py` → `iot/dataset/places_validation.json` (non versionné) |
 | `archiver_lot.py` | Archive un lot vérifié en `.zip` avec manifeste et empreintes, et le restaure en contrôlant chaque fichier |
 
 Toutes les commandes se lancent **depuis la racine du dépôt** (cmd, PowerShell ou Git Bash).
