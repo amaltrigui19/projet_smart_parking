@@ -9,7 +9,7 @@ load_config
 . /etc/os-release
 [ "$ID $VERSION_ID" = "ubuntu 26.04" ] || die "prévu pour Ubuntu 26.04, pas $PRETTY_NAME"
 
-for step in 00-system 10-java 20-secrets 30-mongodb 40-mosquitto 50-wildfly; do
+for step in 00-system 10-java 20-secrets 30-mongodb 40-mosquitto 50-wildfly 60-https; do
   info "$step"
   bash "$INFRA_DIR/$step.sh"
 done
