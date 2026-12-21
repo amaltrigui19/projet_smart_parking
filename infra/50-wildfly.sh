@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# WildFly 42.0.1.Final dans /opt/wildfly, service systemd, 127.0.0.1 seulement.
+# WildFly 42.0.1.Final dans /opt/wildfly, service systemd. HTTP sur 127.0.0.1 ; HTTPS public
+# sur le port 443 une fois 60-https.sh passé (le service a le droit d'ouvrir un port < 1024).
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 require_root
@@ -28,6 +29,11 @@ fi
 
 JAVA_HOME=$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")
 
+# Mosquitto présente le certificat Let's Encrypt (60-https.sh) : WildFly vérifie le nom du domaine,
+# même s'il se connecte par localhost. Sinon, le certificat local est fait pour « localhost ».
+mqtt_name=localhost
+[ -f /etc/mosquitto/smartparking.le.cert.pem ] && mqtt_name=$DOMAIN
+
 # Variables lues par MicroProfile Config. systemd lit ce fichier en root : 600 suffit.
 (umask 077; cat > "$ETC/wildfly.env.new" <<ENV
 MONGO_HOST=localhost
@@ -36,7 +42,7 @@ MONGO_PASSWORD=$MONGO_APP_PASSWORD
 MONGO_DATABASE=smartparking
 MQTT_HOST=localhost
 MQTT_PASSWORD_SERVER=$MQTT_PASSWORD_SERVER
-MQTT_TLS_HOSTNAME=localhost
+MQTT_TLS_HOSTNAME=$mqtt_name
 MQTT_TLS_CA_FILE=$ETC/mqtt-ca.pem
 JWT_KEYS_DIR=$ETC/jwt/keys
 OPERATOR_EMAIL=$OPERATOR_EMAIL
@@ -59,6 +65,9 @@ EnvironmentFile=$ETC/wildfly.env
 Environment=JAVA_HOME=$JAVA_HOME
 Environment="JBOSS_JAVA_SIZING=-Xms64m -Xmx512m"
 Environment=LAUNCH_JBOSS_IN_BACKGROUND=1
+# Port 443 (HTTPS, 60-https.sh) sans lancer Java en root : seul ce droit-là est donné
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 ExecStart=$WILDFLY_HOME/bin/standalone.sh -b 127.0.0.1 -bmanagement 127.0.0.1
 SuccessExitStatus=143
 Restart=on-failure

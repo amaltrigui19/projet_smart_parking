@@ -10,7 +10,7 @@ getent passwd wildfly > /dev/null || useradd --system --user-group --home-dir "$
 install -d -m 755 "$ETC"
 touch "$SECRETS"
 chmod 600 "$SECRETS"
-for name in MONGO_ADMIN_PASSWORD MONGO_APP_PASSWORD MQTT_PASSWORD_PI MQTT_PASSWORD_SERVER OPERATOR_PASSWORD; do
+for name in MONGO_ADMIN_PASSWORD MONGO_APP_PASSWORD MQTT_PASSWORD_PI MQTT_PASSWORD_SERVER OPERATOR_PASSWORD HTTPS_KEYSTORE_PASSWORD; do
   grep -q "^$name=." "$SECRETS" || echo "$name=$(openssl rand -hex 24)" >> "$SECRETS"
 done
 
