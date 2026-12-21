@@ -22,16 +22,15 @@ Deux workflows dans `.github/workflows/` :
 | Workflow | Quand | Ce qu'il fait |
 |---|---|---|
 | `ci.yml` (**CI**) | chaque pull request, chaque push sur `main` | `mvn clean verify` (compilation + tests JUnit de `iam`, `core`, `api`), tests JS et Python du frontend, construction de l'image WildFly, vérification de `docker-compose.yml` |
-| `deploy.yml` (**Deploy**) | après une CI verte sur `main` (ou à la main : Actions → Deploy → *Run workflow*) | construit l'image WildFly, l'envoie sur GHCR avec le **commit** comme tag, puis la déploie sur la VM par SSH |
+| `deploy.yml` (**Deploy**) | après une CI verte sur `main` (ou à la main : Actions → Deploy → *Run workflow*) | met à jour le code sur la VM par SSH, puis y lance `infra/deploy.sh` (Maven + tests, `api.war` et `ROOT.war` dans WildFly) : ni Docker, ni GHCR |
 
 Déroulé d'un déploiement :
 
-1. L'image `ghcr.io/amaltrigui19/projet_smart_parking/wildfly:<commit>` est construite et envoyée sur GHCR. Le WAR est compilé (tests JUnit compris) sur le runner avec le cache Maven, puis copié dans l'image (cible `war-precompile` du `Dockerfile`) : cela évite les erreurs 429 de Maven Central. Sur un PC ou la VM, `docker build` sans `--target` compile toujours tout dans Docker.
-2. Par SSH, la VM met à jour `/opt/smartparking` sur ce commit (`git merge --ff-only` : si quelqu'un a modifié un fichier suivi sur la VM, le déploiement s'arrête au lieu d'écraser).
-3. `scripts/deploy.sh` écrit `WILDFLY_IMAGE=<image>` dans `.env`, fait `docker compose pull wildfly` puis `up -d --no-build`, recharge Nginx (sa configuration et le `frontend/` viennent du dépôt), attend `/api/health` puis supprime les images inutilisées.
-4. Le workflow vérifie `https://smartparking-supcom.duckdns.org/api/health` depuis Internet.
+1. Par SSH, la VM met à jour `/opt/smartparking` sur ce commit (`git merge --ff-only` : si quelqu'un a modifié un fichier suivi sur la VM, le déploiement s'arrête au lieu d'écraser).
+2. `infra/deploy.sh` compile avec Maven (les tests JUnit passent : un test rouge arrête le déploiement), charge le plan du parking si la base est vide, puis remplace `api.war` et `ROOT.war` et redémarre WildFly (environ 30 s de coupure).
+3. Le workflow vérifie `https://smartparking-supcom.mooo.com/api/health` depuis Internet.
 
-Versions fixées partout : images Docker avec un numéro exact (pas de `latest`), image WildFly identifiée par son commit.
+Détails de la VM : [`infra/README.md`](../infra/README.md).
 
 ### Mise en place (une seule fois)
 
