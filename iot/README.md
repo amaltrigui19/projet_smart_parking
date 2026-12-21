@@ -29,7 +29,8 @@ seuls de petits messages texte (état des places, événements) quittent le Pi.
 | S5 | Lissage temporel et réglage des seuils sur la validation (voir [Étape 3](#étape-3--lissage-et-réglage-des-seuils-sprint-5)) | **fait** |
 | S5 | Vérification des seuils sur de vraies photos de la maquette | à faire (maquette pas encore construite) |
 | S8 | Anomalies (voiture à cheval, zone interdite) | à faire |
-| S4–S5 | Client MQTT (TLS, file locale hors ligne) | à faire |
+| S6 | Client MQTT 1 : TLS, publication des changements, reconnexion automatique (voir [Étape 4](#étape-4--client-mqtt-sprint-6)) | **fait** |
+| S6 | Client MQTT 2 : file locale hors ligne, statut du Pi (température, fréquence) | à faire |
 | S6–S8 | Mesures de performance | à faire |
 | S9–S10 | Intégration, démo, documentation | à faire |
 
@@ -152,7 +153,7 @@ A4      occupied       0.875  #2
 
 - **Pas de lissage temporel** : chaque appel décrit une seule image. Le lissage (un
   changement validé après 3 images identiques) est la partie 2 du sprint 5.
-- **Pas de publication MQTT** : c'est `mqtt_client.py` au sprint 6.
+- **Pas de publication MQTT** : c'est `mqtt_client.py` ([étape 4](#étape-4--client-mqtt-sprint-6)).
 - **Pas de détection d'anomalies** : les règles du sprint 8 arrivent plus tard, mais
   `spot_overlaps()` et `forbidden_zone_overlaps()` exposent déjà les chiffres bruts dont
   elles auront besoin. Une voiture à cheval marque d'ailleurs **les deux places** comme
@@ -469,3 +470,40 @@ iot/dataset/
 5. Au sprint 4 : répartir les lots en `entrainement/` et `validation/`, puis copier `dataset/data.yaml.exemple` en `dataset/data.yaml`.
 
 Les photos de la maquette nous appartiennent : elles pourront être partagées dans l'équipe, mais **elles ne vont pas non plus dans Git** (taille du dépôt).
+
+## Étape 4 — Client MQTT (sprint 6)
+
+```
+smoothing.py (changements validés) → mqtt_client.py → Mosquitto (TLS 8883) → serveur
+```
+
+`mqtt_client.py` publie ce que `smoothing.py` valide, au format du contrat ([`docs/contrats.md`](../docs/contrats.md) §5.1 et §5.3).
+
+| Topic | Contenu | QoS / retain |
+|---|---|---|
+| `parking/P1/spots/<id>` | `{"spot","state","since"}` à chaque **changement** | 1 / oui |
+| `parking/P1/events` | `{"type":"straddling"\|"forbidden_zone", ...}` | 1 / non |
+| `parking/P1/pi/status` | `{"online":true}` à la connexion, `{"online":false}` à l'arrêt ou par dernière volonté (LWT) | 1 / oui |
+
+- **TLS + mot de passe** (compte `pi`) ; le certificat et le nom d'hôte du broker sont vérifiés.
+- **Seulement les changements** : une image sans changement ne publie rien.
+- **Reconnexion automatique** (1 s à 30 s). Pendant une coupure, les messages restent en mémoire et partent à la reconnexion ; la file qui survit à un redémarrage (SQLite) est la partie 2 du sprint.
+- Les noms de place sont vérifiés avant d'entrer dans un topic (pas de `/`, `+`, `#`).
+
+Réglages par variables d'environnement : `MQTT_HOST` et `MQTT_PASSWORD` (obligatoires), `MQTT_PORT` (8883), `MQTT_USERNAME` (`pi`), `MQTT_CA_FILE` (certificat du broker), `MQTT_PARKING` (`P1`).
+
+```python
+with SpotPublisher(MqttConfig.from_env()) as publisher:
+    for detections in camera:
+        publisher.publish_changes(process_frame(smoother, detections, layout, config))
+```
+
+Essai à la main, sans caméra :
+
+```bash
+export MQTT_HOST=... MQTT_PASSWORD=... MQTT_CA_FILE=mqtt-ca.pem
+python mqtt_client.py spot A3 occupied
+python mqtt_client.py event straddling --spots A3 A4
+```
+
+Tests (sans broker, un faux client remplace paho) : `python -m unittest test_mqtt_client -v`
