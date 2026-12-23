@@ -53,7 +53,6 @@ if [ -f "$file" ]; then
 fi
 
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$file" 2>/dev/null
-# Lisible par l'utilisateur de WildFly dans le conteneur (même uid que le propriétaire du fichier sur la VM)
 chmod 600 "$file"
 
 echo "Clé JWT créée : server/$file (kid = $kid, privée, PKCS#8)"

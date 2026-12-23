@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- ROOT.war: the two PWAs served by WildFly (context root "/").
-     Built by middleware/Dockerfile from the frontend/ folder:
+     Built by Maven (middleware/web/pom.xml) from the frontend/ folder:
        frontend/front-office -> /         (drivers)
        frontend/back-office  -> /admin/   (operators)
        frontend/shared       -> /shared/  (code and styles used by both)
-     The REST API stays in api.war under /api. Nginx in front only does HTTPS. -->
+     The REST API stays in api.war under /api. -->
 <web-app xmlns="https://jakarta.ee/xml/ns/jakartaee"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="https://jakarta.ee/xml/ns/jakartaee https://jakarta.ee/xml/ns/jakartaee/web-app_6_1.xsd"

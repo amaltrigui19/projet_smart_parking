@@ -3,21 +3,20 @@
 # codes HTTP, format {error, message}, contenu et signature du JWT. Crée un compte DRIVER de test
 # (email aléatoire).
 #
-# Usage (depuis la racine du dépôt, serveur lancé avec docker compose) :
-#   ./server/scripts/test-auth.sh                              # https://localhost, CA locale
+# Usage (depuis la racine du dépôt, serveur lancé) :
+#   ./server/scripts/test-auth.sh                              # https://localhost, certificat mkcert
 #   ./server/scripts/test-auth.sh https://smartparking-supcom.duckdns.org
 # Pour tester aussi le compte OPERATOR de démo, définir OPERATOR_EMAIL et OPERATOR_PASSWORD
-# dans l'environnement (les mêmes que dans server/.env).
+# dans l'environnement.
 #
 # Nécessite curl et python (pour lire le JSON). Code de sortie : 0 si tout passe.
 set -uo pipefail
-cd "$(dirname "$0")/.."      # dossier server/
+cd "$(dirname "$0")/.."      # dossier server/ (clé JWT locale : jwt/keys/<kid>.pem)
 
 BASE=${1:-https://localhost}
 API="$BASE/api"
 CURL=(curl -s -m 20)
-[ "$BASE" = "https://localhost" ] && [ -f certs/ca.pem ] && CURL+=(--cacert certs/ca.pem)
-curl --version | grep -q Schannel && CURL+=(--ssl-no-revoke)   # curl de Windows et CA locale
+curl --version | grep -q Schannel && CURL+=(--ssl-no-revoke)   # curl de Windows (certificat mkcert : déjà dans la CA système)
 RESPONSE=$(mktemp)
 passed=0; failed=0
 

@@ -40,7 +40,7 @@ Chaque point qu'on peut vouloir changer est une **interface** : hachage, jetons,
 ## Choix techniques
 
 - **Argon2id** avec **Bouncy Castle** (`bcprov-jdk18on`).
-  - C'est du Java pur : pas de bibliothèque native à installer dans l'image Docker.
+  - C'est du Java pur : pas de bibliothèque native à installer sur le serveur.
   - C'est la bibliothèque de cryptographie de référence en Java.
   - Seule son API « légère » est utilisée (aucun fournisseur JCA à enregistrer), ce qui nous laisse la main sur la comparaison en temps constant (`MessageDigest.isEqual`) et sur l'effacement des `char[]` et `byte[]`.
   - Format PHC standard : `$argon2id$v=19$m=19456,t=2,p=1$<sel>$<empreinte>`, compatible avec les autres implémentations. Les tests vérifient des empreintes produites par argon2-cffi.
@@ -54,7 +54,7 @@ Chaque point qu'on peut vouloir changer est une **interface** : hachage, jetons,
 
 ## Configuration (MicroProfile Config)
 
-Ce sont des variables d'environnement de WildFly (`server/docker-compose.yml`) :
+Ce sont des variables d'environnement de WildFly (sur la VM : `/etc/smartparking/wildfly.env`) :
 
 | Variable | Défaut | Rôle |
 |---|---|---|
@@ -109,7 +109,7 @@ Côté API (MicroProfile JWT), il suffit de pointer `mp.jwt.verify.publickey.loc
    ```
 3. Plus tard, supprimer `2026-11.pem` : la clé disparaît du JWKS.
 
-Testé dans Docker : une clé déposée pendant que WildFly tourne est prise en compte en environ 60 s. Les jetons de l'ancienne et de la nouvelle clé sont acceptés, aussi par MicroProfile JWT via le JWKS.
+Testé : une clé déposée pendant que WildFly tourne est prise en compte en environ 60 s. Les jetons de l'ancienne et de la nouvelle clé sont acceptés, aussi par MicroProfile JWT via le JWKS.
 
 ## Comptes de démo et anciens comptes
 
@@ -120,8 +120,8 @@ Testé dans Docker : une clé déposée pendant que WildFly tourne est prise en 
 ## Tests
 
 ```bash
-# Depuis middleware/, sans Maven ni JDK 21 sur le PC :
-docker run --rm -v "$PWD:/src" -v sp-m2:/root/.m2 -w /src maven:3.9-eclipse-temurin-21 mvn -B -pl iam test
+# Depuis middleware/, avec Java 25 et Maven installés :
+mvn -B -pl iam -am test
 ```
 
 Il y a 63 tests unitaires :
@@ -140,12 +140,9 @@ Le module est déjà écrit pour être séparé : aucune dépendance vers `core`
 1. **Maven** : dans `iam/pom.xml`, passer à `<packaging>war</packaging>` avec `<finalName>iam</finalName>`. Ajouter une classe `IamApplication` (`@ApplicationPath("/")`).
    - Ajouter un `WEB-INF/jboss-web.xml` avec `<context-root>/iam</context-root>` (ou `/auth`).
    - Retirer la dépendance `iam` de `api/pom.xml`.
-2. **Docker** : copier aussi `iam/target/iam.war` dans `standalone/deployments/` (`middleware/Dockerfile`). Le même WildFly sert alors les deux applications. On peut aussi en faire un conteneur à part.
-3. **Nginx** (`server/nginx/nginx.conf`) :
-   - `location /api/auth/` → `proxy_pass http://wildfly:8080/iam/auth/` ;
-   - `location = /.well-known/jwks.json` → `proxy_pass http://wildfly:8080/iam/.well-known/jwks.json` ;
-   - le reste de `/api/` ne change pas.
-4. **API** : `mp.jwt.verify.publickey.location=http://wildfly:8080/iam/.well-known/jwks.json`, l'adresse interne (ou `http://localhost:8080/iam/...` si c'est le même WildFly). L'API ne fait alors plus que **vérifier** les jetons, comme avec un fournisseur d'identité externe.
+2. **WildFly** : déployer aussi `iam/target/iam.war` (dans `infra/deploy.sh`). Le même WildFly sert alors les deux applications.
+3. **Routes** : faire pointer `/api/auth/` et `/.well-known/jwks.json` vers `iam.war` (Undertow).
+4. **API** : `mp.jwt.verify.publickey.location=http://localhost:8080/iam/.well-known/jwks.json`, l'adresse interne. L'API ne fait alors plus que **vérifier** les jetons, comme avec un fournisseur d'identité externe.
 5. **`/me`** : rien à changer, l'IAM vérifie déjà ses jetons lui-même (`TokenValidator`). Il faut seulement que `iam.war` n'active pas MicroProfile JWT (pas de `@LoginConfig`), pour ne pas dépendre de la config de l'API.
-6. **Variables** : `iam.war` lit les mêmes variables (`MONGO_*`, `JWT_*`, `OPERATOR_*`). Seul le conteneur de l'IAM a besoin de la clé **privée** : l'API n'a plus besoin d'aucune clé.
+6. **Variables** : `iam.war` lit les mêmes variables (`MONGO_*`, `JWT_*`, `OPERATOR_*`). Seul l'IAM a besoin de la clé **privée** : l'API n'a plus besoin d'aucune clé.
 7. **Tests** : refaire le test réel (JWKS, register, login, me, jeton falsifié refusé), puis la PWA de bout en bout.

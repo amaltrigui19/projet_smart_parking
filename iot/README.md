@@ -284,7 +284,7 @@ Une place est déclarée occupée par `occupation.py` (métrique `min`) si son r
 ```bash
 python iot/demo_smoothing.py               # séquence bruitée : 14 changements bruts, 2 validés
 python iot/demo_smoothing.py --frames 1    # sans lissage, pour comparer
-python iot/demo_smoothing.py --publish     # + envoi MQTT, pile Docker lancée : le plan change en direct
+python iot/demo_smoothing.py --publish     # + envoi MQTT, broker local lancé : le plan change en direct
 ```
 
 Avec `--publish` : TLS, compte `pi`, retain, QoS 1. Le mot de passe est lu dans `MQTT_PASSWORD_PI` (variable d'environnement, sinon `server/.env`). Pour la VM : `--host smartparking-supcom.mooo.com`.

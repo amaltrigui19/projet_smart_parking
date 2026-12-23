@@ -93,9 +93,9 @@ vivent dans le fichier d'environnement du service, lisible par le seul utilisate
 
 | Fichier | Devenir |
 |---|---|
-| `middleware/Dockerfile` | à supprimer (Eya) ; il ne sert plus qu'à la CI et aux essais locaux, et il n'assemble plus rien lui-même |
-| `server/docker-compose.yml` | à supprimer (Eya) ; remplacé par les services `systemd` |
-| `server/scripts/deploy.sh` | à réécrire : copie des deux WAR par SSH au lieu de `docker compose pull` |
+| `middleware/Dockerfile` | fait : supprimé |
+| `server/docker-compose.yml` | fait : supprimé, remplacé par les services `systemd` |
+| `.github/workflows/deploy.yml` | fait : SSH, `git merge --ff-only`, puis `infra/deploy.sh` (plus de Docker ni de GHCR) |
 
 Rien de tout cela ne concerne la compilation : `mvn clean package` produit déjà exactement ce qu'il
 faut pour une VM sans Docker.
