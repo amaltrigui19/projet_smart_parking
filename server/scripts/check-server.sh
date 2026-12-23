@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
 # Vérifie que le serveur fonctionne : HTTPS, API, JWKS, MQTT en TLS, MongoDB.
-# Usage : ./server/scripts/check-server.sh            (local)
-#         ./server/scripts/check-server.sh <domaine>  (VM, depuis la VM ou depuis le PC)
+# Usage : ./server/scripts/check-server.sh              (local : https://localhost, certificat mkcert)
+#         ./server/scripts/check-server.sh <domaine>    (VM, depuis la VM ou depuis le PC)
+#
+# Variables d'environnement (obligatoires) : MQTT_PASSWORD_PI, MQTT_PASSWORD_SERVER, MONGO_USER,
+# MONGO_PASSWORD. Sur la VM, déjà dans /etc/smartparking/secrets.env :
+#   set -a; . /etc/smartparking/secrets.env; set +a
+# puis (les noms y diffèrent légèrement) : MONGO_USER=smartparking MONGO_PASSWORD=$MONGO_APP_PASSWORD
+#
+# Nécessite curl, mosquitto_pub/mosquitto_sub (paquet mosquitto-clients) et mongosh.
 set -uo pipefail
 export MSYS_NO_PATHCONV=1
-cd "$(dirname "$0")/.."      # dossier server/
 
 HOST=${1:-localhost}
-set -a; . ./.env; set +a
-MQTT_PASSWORD_PI=$(echo "$MQTT_PASSWORD_PI" | tr -d '\r')
-MQTT_PASSWORD_SERVER=$(echo "$MQTT_PASSWORD_SERVER" | tr -d '\r')
-MONGO_PASSWORD=$(echo "$MONGO_PASSWORD" | tr -d '\r')
-MONGO_USER=$(echo "$MONGO_USER" | tr -d '\r')
+
+: "${MQTT_PASSWORD_PI:?MQTT_PASSWORD_PI manquant}"
+: "${MQTT_PASSWORD_SERVER:?MQTT_PASSWORD_SERVER manquant}"
+: "${MONGO_USER:?MONGO_USER manquant}"
+: "${MONGO_PASSWORD:?MONGO_PASSWORD manquant}"
 
 # curl sans MSYS_NO_PATHCONV (sinon le curl de Windows ne comprend pas /dev/null)
 request() { env -u MSYS_NO_PATHCONV curl "$@"; }
-
-# Certificat local (CA maison) ou Let's Encrypt (CA du système)
-CURL_CA=(); if [ "$HOST" = "localhost" ] && [ -f certs/ca.pem ]; then CURL_CA=(--cacert certs/ca.pem); fi
-# curl de Windows (Schannel) : ne pas chercher la liste de révocation d'une CA locale
+CURL_CA=()
+# curl de Windows (Schannel) : ne pas chercher la liste de révocation d'une CA locale (mkcert)
 request --version | grep -q Schannel && CURL_CA+=(--ssl-no-revoke)
 
 failed=0
@@ -47,38 +51,34 @@ else
   ko "JWKS : $body"
 fi
 
-# Clients MQTT : dans le conteneur en local, sur la machine hôte sur la VM
-if [ "$HOST" = "localhost" ]; then
-  MQ=(docker compose exec -T mqtt); CA_MQTT=(--cafile /mosquitto/certs/ca.pem)
-else
-  MQ=(); CA_MQTT=(--capath /etc/ssl/certs)
-  command -v mosquitto_pub >/dev/null || echo "  (installer les clients : sudo apt install -y mosquitto-clients)"
-fi
+command -v mosquitto_pub >/dev/null || echo "  (installer les clients : sudo apt install -y mosquitto-clients)"
+MQTT_CA=(); [ -n "${MQTT_CA_FILE:-}" ] && MQTT_CA=(--cafile "$MQTT_CA_FILE")
 
 echo "5. MQTT en TLS (port 8883) : publication par 'pi', réception par 'server'"
 MESSAGE='{"online":true,"fps":0,"cpu_temp":0}'
 received_file=$(mktemp)
-"${MQ[@]}" mosquitto_sub -h "$HOST" -p 8883 "${CA_MQTT[@]}" -u server -P "$MQTT_PASSWORD_SERVER" \
+mosquitto_sub -h "$HOST" -p 8883 "${MQTT_CA[@]}" -u server -P "$MQTT_PASSWORD_SERVER" \
   -t parking/P1/pi/status -C 1 -W 10 > "$received_file" 2>&1 &
 sleep 2
-"${MQ[@]}" mosquitto_pub -h "$HOST" -p 8883 "${CA_MQTT[@]}" -u pi -P "$MQTT_PASSWORD_PI" \
+mosquitto_pub -h "$HOST" -p 8883 "${MQTT_CA[@]}" -u pi -P "$MQTT_PASSWORD_PI" \
   -t parking/P1/pi/status -m "$MESSAGE"
 wait
 received=$(tr -d '\r' < "$received_file"); rm -f "$received_file"
 [ "$received" = "$MESSAGE" ] && ok "message reçu : $received" || ko "message non reçu ($received)"
 
 echo "6. MQTT : connexion anonyme refusée"
-if "${MQ[@]}" mosquitto_pub -h "$HOST" -p 8883 "${CA_MQTT[@]}" -t parking/P1/pi/status -m x 2>/dev/null; then
+if mosquitto_pub -h "$HOST" -p 8883 "${MQTT_CA[@]}" -t parking/P1/pi/status -m x 2>/dev/null; then
   ko "une connexion sans mot de passe a été acceptée"
 else
   ok "connexion sans mot de passe refusée"
 fi
 
 echo "7. MongoDB"
-r=$(docker compose exec -T mongo mongosh --quiet -u "$MONGO_USER" -p "$MONGO_PASSWORD" \
-  --authenticationDatabase admin --eval "db.adminCommand('ping').ok" 2>/dev/null | tr -d '\r')
+command -v mongosh >/dev/null || echo "  (installer mongosh : https://www.mongodb.com/docs/mongodb-shell/install/)"
+r=$(mongosh --quiet "mongodb://$MONGO_USER:$MONGO_PASSWORD@$HOST:27017/smartparking?authSource=admin" \
+  --eval "db.adminCommand('ping').ok" 2>/dev/null | tr -d '\r')
 [ "$r" = "1" ] && ok "ping MongoDB avec authentification" || ko "MongoDB ne répond pas ($r)"
 
 echo
-[ $failed -eq 0 ] && echo "Tout fonctionne." || echo "Au moins une vérification a échoué : voir docs/installation-serveur.md, section Dépannage."
+[ $failed -eq 0 ] && echo "Tout fonctionne." || echo "Au moins une vérification a échoué."
 exit $failed

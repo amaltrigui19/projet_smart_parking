@@ -7,21 +7,18 @@
 # Usage (depuis la racine du dépôt, serveur lancé, données d'exemple chargées : server/mongo/seed.js) :
 #   OPERATOR_EMAIL=... OPERATOR_PASSWORD=... ./server/scripts/test-polygons.sh
 #   OPERATOR_EMAIL=... OPERATOR_PASSWORD=... ./server/scripts/test-polygons.sh https://smartparking-supcom.duckdns.org
-# Nécessite curl et python. Code de sortie : 0 si tout passe.
+# En local, vérifie aussi MongoDB directement : définir MONGO_USER et MONGO_PASSWORD.
+# Nécessite curl, python et, en local, mongosh. Code de sortie : 0 si tout passe.
 set -uo pipefail
-cd "$(dirname "$0")/.."      # dossier server/
 
-: "${OPERATOR_EMAIL:?définir OPERATOR_EMAIL (compte opérateur, voir server/.env)}"
+: "${OPERATOR_EMAIL:?définir OPERATOR_EMAIL (compte opérateur)}"
 : "${OPERATOR_PASSWORD:?définir OPERATOR_PASSWORD}"
 BASE=${1:-https://localhost}
 API="$BASE/api"
 CURL=(curl -s -m 20)
 LOCAL=0
-if [ "$BASE" = "https://localhost" ]; then
-  LOCAL=1
-  [ -f certs/ca.pem ] && CURL+=(--cacert certs/ca.pem)
-fi
-curl --version | grep -q Schannel && CURL+=(--ssl-no-revoke)   # curl de Windows et CA locale
+[ "$BASE" = "https://localhost" ] && LOCAL=1
+curl --version | grep -q Schannel && CURL+=(--ssl-no-revoke)   # curl de Windows (certificat mkcert : déjà dans la CA système)
 RESPONSE=$(mktemp); BODY_FILE=$(mktemp); ORIGINAL=$(mktemp)
 passed=0; failed=0
 
@@ -41,7 +38,10 @@ expect() {  # nom code attendu [erreur attendue]
   if [ "$2" = "$3" ] && { [ -z "${4:-}" ] || [ "$e" = "$4" ]; }; then pass "$1 : $2${4:+ $4}"; else fail "$1 : attendu $3${4:+ $4}, obtenu $2"; fi
 }
 mongo() {  # requête mongosh sur la base smartparking (local seulement)
-  docker compose exec -T mongo sh -c "mongosh --quiet -u \"\$MONGO_INITDB_ROOT_USERNAME\" -p \"\$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin smartparking --eval '$1'" 2>/dev/null | tr -d '\r'
+  : "${MONGO_USER:?définir MONGO_USER (vérifications locales MongoDB)}"
+  : "${MONGO_PASSWORD:?définir MONGO_PASSWORD}"
+  mongosh --quiet "mongodb://$MONGO_USER:$MONGO_PASSWORD@localhost:27017/smartparking?authSource=admin" \
+    --eval "$1" 2>/dev/null | tr -d '\r'
 }
 login() {  # email mot_de_passe -> jeton
   py "import json,sys;print(json.dumps({'email':sys.argv[1],'password':sys.argv[2]}))" "$1" "$2" > "$BODY_FILE"
@@ -123,7 +123,7 @@ if [ -s "$ORIGINAL" ]; then
     # Ce n'est pas un échec de la route : le fichier de départ lui-même ne respecte pas le contrat.
     echo "  [ATTENTION] le fichier de départ est refusé ($c) : il ne respecte pas le contrat §5.2."
     echo "              $(field "d.get('message','')[:160]")…"
-    echo "              Pour remettre les données d'exemple : ./server/scripts/run-mongo.sh server/mongo/seed.js"
+    echo "              Pour remettre les données d'exemple : infra/seed.sh (sur la VM) ou mongosh ... --file server/mongo/seed.js (en local)"
   fi
 fi
 if [ "$LOCAL" = 1 ] && [ -n "$A1_STATE" ]; then

@@ -1,5 +1,7 @@
 # Diagramme de déploiement
 
+> **Document historique.** Il décrit l'ancienne installation avec Docker et Nginx, abandonnée à la demande de l'encadrant. Installation actuelle : [`infra/README.md`](../../infra/README.md).
+
 Source : [`server/docker-compose.yml`](../../server/docker-compose.yml), [`docs/installation-serveur.md`](../installation-serveur.md) et cahier des charges. L'état décrit est celui **vérifié le 10 novembre 2026** sur la VM.
 
 ```mermaid

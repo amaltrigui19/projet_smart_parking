@@ -4,7 +4,7 @@
 //
 // LOCAL SEULEMENT : les comptes d'exemple ont un mot de passe connu. Ne pas lancer sur la VM.
 //
-// Usage : ./server/scripts/run-mongo.sh server/mongo/examples.js
+// Usage : mongosh "<URI de la base>" --file server/mongo/examples.js
 
 // Mot de passe de test des deux conducteurs d'exemple (connexion possible avec /api/auth/login).
 const EXAMPLE_PASSWORD = "Exemple-2026";

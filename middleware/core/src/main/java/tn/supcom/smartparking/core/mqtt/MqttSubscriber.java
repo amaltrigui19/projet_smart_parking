@@ -88,7 +88,7 @@ public class MqttSubscriber {
             options.setAutomaticReconnect(true);
             options.setKeepAliveInterval(30);
             options.setSocketFactory(MqttTls.socketFactory(Path.of(settings.caFile())));
-            // The broker is reached as "mqtt" inside Docker but its certificate may only name the domain:
+            // The broker is reached as "localhost" on the VM but its certificate may only name the domain:
             // the name is checked by our verifier, against MQTT_TLS_HOSTNAME.
             options.setHttpsHostnameVerificationEnabled(false);
             options.setSSLHostnameVerifier(MqttTls.verifier(settings.expectedHostname()));

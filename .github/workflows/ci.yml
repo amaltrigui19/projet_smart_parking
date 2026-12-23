@@ -4,7 +4,7 @@
 # Jobs:
 #   middleware  Maven build + JUnit tests of iam, core and api (JDK 21)
 #   frontend    tests of the PWA JavaScript modules and of the local test tools (JDK 25, no Node.js)
-#   docker      builds the WildFly image and checks server/docker-compose.yml
+#   wildfly     builds the WARs and checks that a real (no Docker) WildFly 42.0.1 serves the frontend
 #   iot         tests of the occupancy computation (shapely only, no model)
 
 name: CI
@@ -80,15 +80,14 @@ jobs:
           path: frontend/tools/target/surefire-reports/
           retention-days: 7
 
-  docker:
-    name: Docker (image build + compose check)
+  wildfly:
+    name: WildFly (no Docker — serves the frontend)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
       # The WAR is compiled on the runner with the cached ~/.m2 (the tests already run in the
-      # "middleware" job). Building it inside Docker would download every dependency from Maven
-      # Central on each run, which the shared runner IPs get rate-limited for (HTTP 429).
+      # "middleware" job).
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -99,58 +98,40 @@ jobs:
         working-directory: middleware
         run: mvn -B -ntp clean package -DskipTests
 
-      - name: Build the WildFly image
-        run: >-
-          docker build --tag smartparking-wildfly:ci
-          --target war-precompile --build-context war=middleware/api/target
-          --build-context rootwar=middleware/web/target
-          --build-context frontend=frontend
-          middleware
-
-      # "construction" is the stage docker-compose.yml actually builds (no --target there,
-      # so it uses the default final stage, which depends on "construction"). war-precompile
-      # above never exercises it, so a regression in that stage (wrong JDK/Maven image,
-      # Mockito/Byte Buddy incompatible with it, etc. - see PR #35) can reach main unnoticed
-      # even though every other check here is green. This only needs to compile and run the
-      # tests again inside Docker with the image pinned in the Dockerfile; it does not need
-      # to produce or boot a runnable image.
-      # Depuis que ROOT.war est assemblé par Maven (module middleware/web), le stage
-      # "construction" lit frontend/ : il faut donc lui passer le contexte nommé, comme le font
-      # docker-compose.yml (additional_contexts) et deploy.yml (build-contexts).
-      - name: Build the "construction" stage (same path as docker compose up --build)
-        run: docker build --target construction --build-context frontend=frontend middleware
+      # Same version, URL and pinned checksum as infra/50-wildfly.sh (native install on the VM):
+      # no Docker image, a real WildFly 42.0.1.Final binary, run directly on the runner.
+      - name: Download and verify WildFly 42.0.1.Final
+        run: |
+          VERSION=42.0.1.Final
+          SHA256=c481c58b9e090fa34e3e06ebe5fea56b8dd2793fc7afc76757818b5e01a6cdc5
+          curl -fsSL --retry 3 "https://github.com/wildfly/wildfly/releases/download/$VERSION/wildfly-$VERSION.tar.gz" -o wildfly.tar.gz
+          echo "$SHA256  wildfly.tar.gz" | sha256sum -c --quiet
+          tar xzf wildfly.tar.gz
+          mv "wildfly-$VERSION" wildfly
 
       # WildFly serves the two PWAs (ROOT.war, built from frontend/) next to api.war.
       - name: Check that WildFly serves the frontend
         run: |
-          docker run -d --name wildfly-ci -p 8080:8080 smartparking-wildfly:ci
-          for i in $(seq 1 60); do curl -fs -o /dev/null http://localhost:8080/ && break; sleep 2; done
-          for path in / /admin/ /shared/js/session.js /manifest.json /admin/manifest.json; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8080$path")
-            echo "$path -> $code"
-            if [ "$code" != 200 ]; then docker logs wildfly-ci | tail -60; exit 1; fi
+          cp middleware/api/target/api.war wildfly/standalone/deployments/
+          cp middleware/web/target/ROOT.war wildfly/standalone/deployments/
+          wildfly/bin/standalone.sh -b 127.0.0.1 > wildfly.log 2>&1 &
+          for war in api.war ROOT.war; do
+            marker=wildfly/standalone/deployments/$war
+            for _ in $(seq 60); do
+              [ -e "$marker.deployed" ] && break
+              if [ -e "$marker.failed" ]; then tail -100 wildfly.log; exit 1; fi
+              sleep 2
+            done
+            [ -e "$marker.deployed" ] || { echo "$war n'a pas démarré à temps" >&2; tail -100 wildfly.log; exit 1; }
           done
-          docker rm -f wildfly-ci
-
-      - name: Check docker-compose.yml
-        working-directory: server
-        run: |
-          cp .env.example .env
-          docker compose config --quiet
-
-      # Same image and configuration as the stack; certificates and the "wildfly" host are faked for the test.
-      - name: Check nginx.conf
-        run: |
-          mkdir -p /tmp/certs
-          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
-            -keyout /tmp/certs/privkey.pem -out /tmp/certs/fullchain.pem 2>/dev/null
-          docker run --rm --add-host wildfly:127.0.0.1 \
-            -v "$PWD/server/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
-            -v /tmp/certs:/etc/nginx/certs:ro \
-            "$(grep -oE 'nginx:[0-9][^ ]*' server/docker-compose.yml)" nginx -t
+          for path in / /admin/ /shared/js/session.js /manifest.json /admin/manifest.json; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080$path")
+            echo "$path -> $code"
+            if [ "$code" != 200 ]; then tail -100 wildfly.log; exit 1; fi
+          done
 
       - name: Shell scripts syntax
-        run: for f in server/scripts/*.sh server/mosquitto/start.sh; do bash -n "$f"; done
+        run: for f in server/scripts/*.sh; do bash -n "$f"; done
 
   iot:
     name: IoT (occupancy tests)

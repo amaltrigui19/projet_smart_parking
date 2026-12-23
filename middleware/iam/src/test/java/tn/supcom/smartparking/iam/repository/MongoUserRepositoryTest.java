@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import tn.supcom.smartparking.iam.model.Role;
 import tn.supcom.smartparking.iam.model.User;
 
-/** Conversion document MongoDB ↔ User (le test réel avec MongoDB est fait dans Docker). */
+/** Conversion document MongoDB ↔ User (le test réel avec MongoDB est fait sur un serveur lancé). */
 class MongoUserRepositoryTest {
 
     @Test
