@@ -26,6 +26,7 @@ final class Parking {
     private static final String[] ANOMALY_TYPES = {"straddling", "forbidden_zone", "overstay"};
 
     private final Random random;
+    private final Set<String> held = ConcurrentHashMap.newKeySet(); // places tenues par une réservation
     private final ReentrantLock lock = new ReentrantLock();
     private final Set<WsClient> clients = ConcurrentHashMap.newKeySet();
     private int eventCount = 0;
@@ -112,7 +113,54 @@ final class Parking {
         }
     }
 
-    /** Change l'état d'une place au hasard ; renvoie le message du contrat §1.4 (JSON). */
+    /** Type d'une place, ou null si elle est inconnue. */
+    String spotType(String id) {
+        return field(id, "type");
+    }
+
+    /** État d'une place, ou null si elle est inconnue. */
+    String spotState(String id) {
+        return field(id, "state");
+    }
+
+    private String field(String id, String name) {
+        lock.lock();
+        try {
+            Map<String, Object> spot = spots.get(id);
+            return spot == null ? null : (String) spot.get(name);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Change l'état d'une place connue et prévient tous les clients (message du contrat §1.4). */
+    void setState(String id, String state) {
+        String since = now();
+        lock.lock();
+        try {
+            spots.get(id).put("state", state);
+            spots.get(id).put("since", since);
+        } finally {
+            lock.unlock();
+        }
+        broadcast(changeJson(id, state, since), false);
+    }
+
+    /** Une place tenue par une réservation n'est plus modifiée au hasard. */
+    void hold(String id) {
+        held.add(id);
+    }
+
+    void unhold(String id) {
+        held.remove(id);
+    }
+
+    private static String changeJson(String id, String state, String since) {
+        return "{\"spot\":" + Json.quote(id) + ",\"state\":" + Json.quote(state)
+            + ",\"since\":" + Json.quote(since) + "}";
+    }
+
+    /** Change l'état d'une place libre de réservation au hasard ; message du contrat §1.4 (JSON), ou null. */
     String randomChange() {
         String spotId;
         String state;
@@ -120,6 +168,8 @@ final class Parking {
         lock.lock();
         try {
             List<String> ids = new ArrayList<>(spots.keySet());
+            ids.removeAll(held);
+            if (ids.isEmpty()) return null;
             Map<String, Object> spot = spots.get(pick(ids));
             spotId = (String) spot.get("id");
             String current = (String) spot.get("state");
@@ -134,8 +184,7 @@ final class Parking {
         } finally {
             lock.unlock();
         }
-        return "{\"spot\":" + Json.quote(spotId) + ",\"state\":" + Json.quote(state)
-            + ",\"since\":" + Json.quote(since) + "}";
+        return changeJson(spotId, state, since);
     }
 
     void broadcast(String json, boolean operatorsOnly) {

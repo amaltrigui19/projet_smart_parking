@@ -42,6 +42,7 @@ final class FakeServer {
     final Auth auth = new Auth();
     final Parking parking;
     private final AdminRoutes admin;
+    final ReservationRoutes reservations;
     private final List<StaticRoot> staticRoots;
 
     private ServerSocket serverSocket;
@@ -54,6 +55,7 @@ final class FakeServer {
         this.polygonsFile = polygonsFile;
         this.parking = new Parking(seed);
         this.admin = new AdminRoutes(this, auth, parking);
+        this.reservations = new ReservationRoutes(this, auth, parking, admin);
         this.staticRoots = List.of(
             new StaticRoot("/admin", frontendDir.resolve("back-office")),
             new StaticRoot("/shared", frontendDir.resolve("shared")),
@@ -99,9 +101,12 @@ final class FakeServer {
                 }
                 if (!broadcastRunning.get()) break;
                 ticks += 1;
+                reservations.sync();
                 String message = parking.randomChange();
-                parking.broadcast(message, false);
-                log.accept(message + " (" + parking.clientCount() + " client(s))");
+                if (message != null) {
+                    parking.broadcast(message, false);
+                    log.accept(message + " (" + parking.clientCount() + " client(s))");
+                }
                 if (ticks % 5 == 0) {
                     parking.broadcast(parking.piStatusJson(), true);
                 }
@@ -135,6 +140,7 @@ final class FakeServer {
     private void dispatch(HttpConnection conn) throws IOException {
         String path = conn.path;
         if (admin.handle(conn)) return; // configuration et comptes (§2.10, §2.11)
+        if (reservations.handle(conn)) return; // réservations (§2.8)
         switch (conn.method) {
             case "GET" -> {
                 if (!path.startsWith("/api/")) {
@@ -380,6 +386,7 @@ final class FakeServer {
             conn.sendError(401, "unauthenticated", "JWT absent, invalide ou expiré : reconnectez-vous.");
             return;
         }
+        reservations.sync();
         conn.sendJson(200, parking.fullStateJson());
     }
 

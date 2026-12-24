@@ -8,7 +8,7 @@ Deux applications web progressives **séparées** (HTML, CSS, JavaScript, module
 | Adresse | `/` (`https://smartparking-supcom.duckdns.org/`) | `/admin/` (`https://smartparking-supcom.duckdns.org/admin/`) |
 | Dossier | `front-office/` | `back-office/` |
 | Comptes acceptés | `DRIVER` uniquement (inscription possible) | `OPERATOR` uniquement, connexion propre, pas d'inscription |
-| Contenu | accueil, connexion et inscription, espace conducteur, plan en temps réel ; puis réservation et guidage | tableau de bord, plan en temps réel, calibration, configuration, comptes et autorisations ; puis alertes, statistiques |
+| Contenu | accueil, connexion et inscription, espace conducteur, plan en temps réel, réservation ; puis paiement et guidage | tableau de bord, plan en temps réel, calibration, configuration, comptes et autorisations ; puis alertes, statistiques |
 | Service worker | `/service-worker.js` (portée `/`, ignore `/admin/`) | `/admin/service-worker.js` (portée `/admin/`) |
 | Session | `sessionStorage`, clés `sp.driver.*` | `sessionStorage`, clés `sp.operator.*` |
 
@@ -25,6 +25,7 @@ frontend/
 │   ├── login.html                # connexion et inscription (js/login.js)
 │   ├── dashboard.html            # espace conducteur
 │   ├── live-map.html             # plan en temps réel
+│   ├── reservations.html         # réservation (js/reservations.js, js/reservations-model.js, css/reservations.css)
 │   ├── offline.html, manifest.json, service-worker.js
 │   └── js/home.js, js/login.js
 ├── back-office/                  # servi sur /admin/
@@ -42,6 +43,7 @@ frontend/
 │   ├── js/pwa.js                 # service worker de l'application, bouton « Installer », état du réseau
 │   ├── js/realtime.js            # état des places en temps réel (GET /api/spots + WebSocket), sans dessin
 │   ├── js/live-map.js            # plan SVG provisoire branché sur realtime.js
+│   ├── js/map-drawing.js         # dessin SVG provisoire, commun au plan et à la réservation
 │   ├── css/base.css, css/parking-map.css
 │   └── icons/                    # icônes 192, 512, maskable (générées par GenerateIconsCli)
 └── tools/                        # module Maven de test, jamais déployé (Java, pas de Node ni de Python)
@@ -49,6 +51,7 @@ frontend/
     ├── src/main/java/…frontendtools/
     │   ├── FakeServer.java, FakeServerMain.java   # fausse API + temps réel (remplace fake_api.py/fake_realtime.py)
     │   ├── AdminRoutes.java                       # routes de configuration et de comptes de la fausse API
+    │   ├── ReservationRoutes.java                 # routes de réservation de la fausse API
     │   ├── ValidateSpotsCli.java                  # vérifie un places.json sur le disque (remplace validate_spots.py)
     │   ├── ReadPolygonsCli.java                   # relit les polygones enregistrés sur un serveur (remplace read_polygons.py)
     │   ├── GenerateIconsCli.java                  # génère les icônes (remplace generate_icons.py)
@@ -72,7 +75,7 @@ mvn -q compile exec:java -Dexec.mainClass=tn.supcom.smartparking.frontendtools.F
 - Front office : http://localhost:8000/ → *Se connecter* avec `conducteur@exemple.tn` / `conducteur123` (ou créer un compte).
 - Back office : http://localhost:8000/admin/ → `operateur@exemple.tn` / `operateur123`.
 
-La fausse API sert les dossiers comme WildFly (`/`, `/admin/`, `/shared/`) et implémente `register`, `login`, `me`, `GET` et `PUT /api/config/polygons`, `GET /api/spots`, `GET /api/parking`, la configuration (`/api/config/layout`, `/spots/{id}`, `/settings`), les comptes (`/api/users`) et le WebSocket `/api/ws/spots` (un changement aléatoire toutes les 2 s). La configuration et les comptes sont gardés en mémoire : un redémarrage les remet à zéro. Bibliothèque standard du JDK uniquement (pas de framework HTTP, pas de Node.js). Jetons de test acceptés en plus : `operator` et `driver`.
+La fausse API sert les dossiers comme WildFly (`/`, `/admin/`, `/shared/`) et implémente `register`, `login`, `me`, `GET` et `PUT /api/config/polygons`, `GET /api/spots`, `GET /api/parking`, la configuration (`/api/config/layout`, `/spots/{id}`, `/settings`), les comptes (`/api/users`), les réservations (`/api/reservations`, sans le paiement) et le WebSocket `/api/ws/spots` (un changement aléatoire toutes les 2 s). La configuration et les comptes sont gardés en mémoire : un redémarrage les remet à zéro. Bibliothèque standard du JDK uniquement (pas de framework HTTP, pas de Node.js). Jetons de test acceptés en plus : `operator` et `driver`.
 
 Avec le vrai serveur (`server/`, `docs/installation-serveur.md`) : https://localhost/ et https://localhost/admin/.
 
@@ -152,6 +155,19 @@ const realtime = connectMap(document.querySelector('#map svg'), {
 Test à la main avec `FakeServerMain` : se connecter, ouvrir le plan, voir une place changer toutes les 2 s ; arrêter le serveur (« Reconnexion… », plan grisé), le relancer (« Temps réel : connecté », sans recharger la page).
 
 Limites : le dessin de `shared/js/live-map.js` est **provisoire** (remplacé par le plan généré depuis `GET /api/parking`) ; le module `realtime.js`, lui, reste.
+
+## Réservation (front office, `/reservations.html`)
+
+Contrat : `docs/contrats.md` §2.8, story US-04. La page montre « mes réservations » puis les places libres (plan et liste), mis à jour en temps réel.
+
+- Réserver : bouton « Réserver » de la liste, ou un clic sur la place libre du plan (avec confirmation).
+- Une seule réservation à la fois. Les places PMR et électriques demandent une autorisation valide (`GET /api/auth/me`). Le serveur revérifie tout.
+- Une réservation active affiche le temps restant pour arriver et peut être annulée (avec confirmation).
+- Les règles sans DOM sont dans `js/reservations-model.js` (testé par `ReservationsModelTest`).
+
+**État du serveur :** les routes `/api/reservations` ne sont pas encore sur `main`. En attendant, la page se teste avec `FakeServerMain` ; sur le vrai serveur, elle affiche « La réservation n'est pas encore disponible ».
+
+Dans la fausse API, une place réservée ne change plus au hasard (l'arrivée de la voiture se simule dans les tests) ; le délai est `reservation_timeout_min` (15 min, réglable sur la page de configuration). Le paiement et le montant sont au sprint 7.
 
 ## Tableau de bord exploitant (`/admin/dashboard.html`)
 
