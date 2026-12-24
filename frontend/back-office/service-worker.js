@@ -1,7 +1,7 @@
 // Service worker of the BACK OFFICE (scope /admin/). The front office (/) has its own service worker.
 // Increase CACHE_VERSION whenever the shell changes, to renew the cache.
 const CACHE_PREFIX = 'sp-back-';
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 const CACHE = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
 const SHELL = [
@@ -34,6 +34,7 @@ const SHELL = [
   '/shared/js/protected-page.js',
   '/shared/js/realtime.js',
   '/shared/js/live-map.js',
+  '/shared/js/map-drawing.js',
   '/shared/icons/icon-192.png',
   '/shared/icons/icon-512.png',
   '/shared/icons/icon-maskable-512.png',

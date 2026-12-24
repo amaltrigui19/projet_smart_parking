@@ -225,6 +225,12 @@ final class AdminRoutes {
 
     // ---------- Réglages ----------
 
+    int setting(String name) {
+        synchronized (settings) {
+            return settings.get(name).intValue();
+        }
+    }
+
     private String settingsJson() {
         StringBuilder out = new StringBuilder("{\"currency\":\"TND\"");
         synchronized (settings) {
