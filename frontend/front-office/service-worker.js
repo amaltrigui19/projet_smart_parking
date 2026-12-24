@@ -2,7 +2,7 @@
 // its pages are never handled here.
 // Increase CACHE_VERSION whenever the shell changes, to renew the cache.
 const CACHE_PREFIX = 'sp-front-';
-const CACHE_VERSION = 'v5';
+const CACHE_VERSION = 'v6';
 const CACHE = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
 const SHELL = [
@@ -12,13 +12,19 @@ const SHELL = [
   '/dashboard.html',
   '/live-map.html',
   '/reservations.html',
+  '/payment.html',
+  '/history.html',
   '/offline.html',
   '/manifest.json',
   '/js/home.js',
   '/js/login.js',
   '/js/reservations.js',
   '/js/reservations-model.js',
+  '/js/payment.js',
+  '/js/payment-model.js',
+  '/js/history.js',
   '/css/reservations.css',
+  '/css/payment.css',
   '/shared/css/base.css',
   '/shared/css/parking-map.css',
   '/shared/js/pwa.js',

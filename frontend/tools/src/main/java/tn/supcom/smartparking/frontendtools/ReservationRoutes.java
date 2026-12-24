@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Réservations de la fausse API (contrat §2.8) : créer, lister, consulter, annuler. Le paiement est au sprint 7.
+ * Réservations de la fausse API (contrat §2.8) : créer, lister, consulter, annuler, payer (simulé).
  * Tout est en mémoire. Les changements d'état (arrivée, départ, expiration) sont appliqués par {@link #sync()}
  * à partir de l'état des places.
  *
@@ -25,6 +25,8 @@ final class ReservationRoutes {
     private static final String ROUTE = "/api/reservations";
     private static final int DEFAULT_LIMIT = 20;
     private static final int MAX_LIMIT = 100;
+    private static final int MINUTES_PER_QUARTER = 15;
+    private static final String CURRENCY = "TND";
 
     private static final class Reservation {
         final String id;
@@ -35,6 +37,9 @@ final class ReservationRoutes {
         String state = "active";
         Instant start;
         Instant end;
+        Double amount;          // null tant que la réservation n'est pas payée
+        Instant paidAt;
+        String receipt;
 
         Reservation(String id, String userId, String spot, Instant createdAt, Instant expiresAt) {
             this.id = id;
@@ -72,6 +77,8 @@ final class ReservationRoutes {
             return true;
         }
         String id = conn.path.length() > ROUTE.length() ? conn.path.substring(ROUTE.length() + 1) : null;
+        boolean payment = id != null && id.endsWith("/payment");
+        if (payment) id = id.substring(0, id.length() - "/payment".length());
         boolean write = conn.method.equals("POST") || conn.method.equals("DELETE");
         if (write && !role.equals("DRIVER")) {
             conn.sendError(403, "forbidden", "Seul un conducteur peut réserver ou annuler.");
@@ -81,6 +88,7 @@ final class ReservationRoutes {
         sync();
         if (conn.method.equals("GET") && id == null) list(conn, role, user);
         else if (conn.method.equals("GET")) get(conn, role, user, id);
+        else if (conn.method.equals("POST") && payment) pay(conn, user, id);
         else if (conn.method.equals("POST") && id == null) create(conn, user);
         else if (conn.method.equals("DELETE") && id != null) cancel(conn, user, id);
         else conn.sendError(404, "not_found", "Route inconnue de la fausse API : " + conn.path);
@@ -241,10 +249,63 @@ final class ReservationRoutes {
         }
     }
 
+    /** POST /api/reservations/{id}/payment : paiement SIMULÉ, aucune donnée bancaire (contrat §2.8). */
+    private void pay(HttpConnection conn, Auth.User user, String id) throws IOException {
+        Reservation r = visible("DRIVER", user, id);
+        if (r == null) {
+            conn.sendError(404, "not_found", "Réservation introuvable.");
+            return;
+        }
+        String json = null;
+        String error = null;
+        String message = null;
+        synchronized (this) {
+            if (r.state.equals("paid")) {
+                error = "already_paid";
+                message = "Cette réservation est déjà payée.";
+            } else if (!r.state.equals("in_progress") && !r.state.equals("completed")) {
+                error = "payment_not_allowed";
+                message = "Cette réservation ne peut pas être payée.";
+            } else {
+                Instant now = now();
+                if (r.state.equals("in_progress")) {
+                    r.end = now;                      // paiement avant le départ : durée jusqu'au paiement
+                    release(r, "completed");
+                }
+                r.amount = amountFor(r, now);
+                r.paidAt = now;
+                r.receipt = "RECU-" + now.atZone(ZoneOffset.UTC).getYear() + "-" + Auth.randomHex(3).toUpperCase();
+                r.state = "paid";
+                json = json(r);
+            }
+        }
+        if (json == null) conn.sendError(409, error, message);
+        else conn.sendJson(200, json);
+    }
+
+    /** Tarif horaire × durée arrondie au quart d'heure supérieur, un quart d'heure au minimum. */
+    private double amountFor(Reservation r, Instant now) {
+        Instant start = r.start == null ? r.createdAt : r.start;
+        Instant end = r.end == null ? now : r.end;
+        long minutes = Math.max(0, Duration.between(start, end).toMinutes());
+        long quarters = Math.max(1, (minutes + MINUTES_PER_QUARTER - 1) / MINUTES_PER_QUARTER);
+        double rate = admin.setting("hourly_rate", 1.5);
+        return Math.round(quarters * (rate / 4) * 100) / 100.0;
+    }
+
     private static String json(Reservation r) {
         return "{\"id\":" + Json.quote(r.id) + ",\"spot\":" + Json.quote(r.spot) + ",\"state\":" + Json.quote(r.state)
             + ",\"created_at\":" + instant(r.createdAt) + ",\"expires_at\":" + instant(r.expiresAt)
-            + ",\"start\":" + instant(r.start) + ",\"end\":" + instant(r.end) + ",\"amount\":null,\"payment\":null}";
+            + ",\"start\":" + instant(r.start) + ",\"end\":" + instant(r.end)
+            + ",\"amount\":" + (r.amount == null ? "null" : r.amount)
+            + ",\"currency\":" + Json.quote(CURRENCY)
+            + ",\"payment\":" + payment(r) + "}";
+    }
+
+    private static String payment(Reservation r) {
+        if (r.receipt == null) return "null";
+        return "{\"method\":\"simulated\",\"paid_at\":" + instant(r.paidAt)
+            + ",\"receipt\":" + Json.quote(r.receipt) + "}";
     }
 
     private static String instant(Instant i) {

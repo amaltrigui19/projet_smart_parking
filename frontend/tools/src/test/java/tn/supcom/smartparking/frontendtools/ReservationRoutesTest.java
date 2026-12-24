@@ -138,6 +138,43 @@ class ReservationRoutesTest {
     }
 
     @Test
+    void payerUnStationnementTermine() throws Exception {
+        String id = read(book("A2", "driver"), "r.id");
+        server.parking.setState("A2", "occupied");          // arrivée
+        call("GET", "/api/reservations/" + id, null, "driver");
+        server.reservations.clock = Clock.offset(Clock.systemUTC(), Duration.ofMinutes(79));
+        server.parking.setState("A2", "free");              // départ
+        assertEquals("completed", read(call("GET", "/api/reservations/" + id, null, "driver"), "r.state"));
+
+        var paid = call("POST", "/api/reservations/" + id + "/payment", "{\"method\":\"simulated\"}", "driver");
+        assertEquals(200, paid.statusCode(), paid.body());
+        // Tarif de 1,5 TND/h, 79 min = 6 quarts d'heure => 2,25 TND (contrat §2.8).
+        assertEquals("paid 2.25 TND simulated", read(paid,
+            "[r.state, r.amount, r.currency, r.payment.method].join(' ')"));
+        assertTrue(read(paid, "r.payment.receipt").startsWith("RECU-"), paid.body());
+        assertRefused(409, "already_paid", call("POST", "/api/reservations/" + id + "/payment", "{}", "driver"));
+    }
+
+    @Test
+    void payerAvantLeDepartArreteLeCompteur() throws Exception {
+        String id = read(book("A2", "driver"), "r.id");
+        server.parking.setState("A2", "occupied");
+        call("GET", "/api/reservations/" + id, null, "driver");
+        var paid = call("POST", "/api/reservations/" + id + "/payment", "{}", "driver");
+        assertEquals("paid true", read(paid, "r.state + ' ' + (r.end !== null)"), paid.body());
+    }
+
+    @Test
+    void refusDePaiement() throws Exception {
+        String id = read(book("A2", "driver"), "r.id");
+        // Voiture pas encore arrivée : rien à payer.
+        assertRefused(409, "payment_not_allowed", call("POST", "/api/reservations/" + id + "/payment", "{}", "driver"));
+        assertRefused(404, "not_found", call("POST", "/api/reservations/r_inconnu/payment", "{}", "driver"));
+        assertRefused(404, "not_found", call("POST", "/api/reservations/" + id + "/payment", "{}", secondDriver()));
+        assertRefused(403, "forbidden", call("POST", "/api/reservations/" + id + "/payment", "{}", "operator"));
+    }
+
+    @Test
     void chaqueFichierDeLaCoquilleDuFrontOfficeExiste() throws IOException {
         Path frontend = Path.of("..");
         String worker = Files.readString(frontend.resolve("front-office/service-worker.js"));

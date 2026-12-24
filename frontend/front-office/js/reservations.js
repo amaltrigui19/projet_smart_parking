@@ -71,6 +71,11 @@ function start() {
         const countdown = element('p', { class: 'countdown', 'data-expires': r.expires_at });
         line.append(countdown);
       }
+      if (view.payable) {
+        line.append(element('a', {
+          class: 'button', href: `/payment.html?id=${encodeURIComponent(r.id)}`, text: 'Payer (simulé)',
+        }));
+      }
       if (view.cancellable) {
         const button = element('button', { type: 'button', class: 'button-secondary', text: 'Annuler la réservation' });
         button.disabled = busy;

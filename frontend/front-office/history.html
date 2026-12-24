@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr" data-app="front-office" data-service-worker="/service-worker.js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Historique · Smart Parking</title>
+  <meta name="theme-color" content="#0b5d5d">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/shared/icons/icon-192.png" type="image/png">
+  <link rel="stylesheet" href="/shared/css/base.css">
+  <link rel="stylesheet" href="/css/reservations.css">
+  <link rel="stylesheet" href="/css/payment.css">
+</head>
+<!-- Hidden until the session is checked (shared/js/protected-page.js). The page is filled by js/history.js. -->
+<body hidden>
+  <header class="app-header">
+    <a href="/dashboard.html" class="logo-link"><img src="/shared/icons/icon-192.png" alt="Espace conducteur" width="40" height="40"></a>
+    <h1>Smart Parking</h1>
+    <span id="network-status" class="badge" role="status">En ligne</span>
+  </header>
+
+  <div class="session-bar">
+    <span>Historique · <strong id="user-name"></strong></span>
+    <button id="logout-button" class="button-secondary" type="button">Se déconnecter</button>
+  </div>
+
+  <main>
+    <section class="page-intro">
+      <h2>Mes réservations et paiements</h2>
+      <div id="message" class="message" role="status" hidden></div>
+
+      <dl class="totals">
+        <div><dt>Payées</dt><dd id="total-paid">0</dd></div>
+        <div><dt>Total payé</dt><dd id="total-amount">—</dd></div>
+        <div><dt>À payer</dt><dd id="total-to-pay">0</dd></div>
+      </dl>
+
+      <div id="filters" class="filters" role="group" aria-label="Filtrer l'historique"></div>
+
+      <ul id="history" class="reservation-list"></ul>
+      <p id="no-history" hidden>Aucune réservation dans cet historique.</p>
+    </section>
+  </main>
+
+  <footer class="app-footer">Smart Parking · Cloud of Things · SUP'COM</footer>
+
+  <script type="module" src="/shared/js/pwa.js"></script>
+  <script type="module" src="/shared/js/protected-page.js"></script>
+  <script type="module" src="/js/history.js"></script>
+</body>
+</html>
