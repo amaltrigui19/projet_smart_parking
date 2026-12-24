@@ -30,7 +30,7 @@ seuls de petits messages texte (état des places, événements) quittent le Pi.
 | S5 | Vérification des seuils sur de vraies photos de la maquette | à faire (maquette pas encore construite) |
 | S8 | Anomalies (voiture à cheval, zone interdite) | à faire |
 | S6 | Client MQTT 1 : TLS, publication des changements, reconnexion automatique (voir [Étape 4](#étape-4--client-mqtt-sprint-6)) | **fait** |
-| S6 | Client MQTT 2 : file locale hors ligne, statut du Pi (température, fréquence) | à faire |
+| S6 | Client MQTT 2 : file locale hors ligne, statut du Pi (température, fréquence) (voir [Étape 4](#étape-4--client-mqtt-sprint-6)) | **fait** |
 | S6–S8 | Mesures de performance | à faire |
 | S9–S10 | Intégration, démo, documentation | à faire |
 
@@ -339,7 +339,12 @@ iot/
 ├── tune_thresholds.py    # S5 : comparaison des seuils sur la validation
 ├── demo_smoothing.py     # S5 : séquence bruitée, envoi MQTT avec --publish
 ├── detecteur.py          # caméra + YOLO              (à venir)
-├── mqtt_client.py        # envoi + file locale       (à venir)
+├── mqtt_client.py        # S6 : envoi MQTT (TLS, changements, file locale, statut)
+├── offline_queue.py      # S6 : file locale des messages (SQLite, survit à un redémarrage)
+├── pi_status.py          # S6 : fréquence d'analyse et température du Pi
+├── test_mqtt_client.py   # S6 : tests du client (faux client paho)
+├── test_offline_queue.py # S6 : tests de la file locale
+├── test_pi_status.py     # S6 : tests du statut du Pi
 └── main.py               # boucle principale          (à venir)
 ```
 ## Résultats du test S1 — comparaison de 3 modèles pré-entraînés
@@ -483,19 +488,22 @@ smoothing.py (changements validés) → mqtt_client.py → Mosquitto (TLS 8883) 
 |---|---|---|
 | `parking/P1/spots/<id>` | `{"spot","state","since"}` à chaque **changement** | 1 / oui |
 | `parking/P1/events` | `{"type":"straddling"\|"forbidden_zone", ...}` | 1 / non |
-| `parking/P1/pi/status` | `{"online":true}` à la connexion, `{"online":false}` à l'arrêt ou par dernière volonté (LWT) | 1 / oui |
+| `parking/P1/pi/status` | `{"online":true,"fps":0.8,"cpu_temp":61}` toutes les 60 s ; `{"online":false}` à l'arrêt ou par dernière volonté (LWT) | 1 / oui |
 
 - **TLS + mot de passe** (compte `pi`) ; le certificat et le nom d'hôte du broker sont vérifiés.
 - **Seulement les changements** : une image sans changement ne publie rien.
-- **Reconnexion automatique** (1 s à 30 s). Pendant une coupure, les messages restent en mémoire et partent à la reconnexion ; la file qui survit à un redémarrage (SQLite) est la partie 2 du sprint.
+- **Reconnexion automatique** (1 s à 30 s).
+- **File locale** (`offline_queue.py`, partie 2) : chaque message est écrit dans un fichier SQLite (`queue.db`, ignoré par Git) **avant** l'envoi et effacé seulement quand le broker l'a confirmé (PUBACK). Une coupure Internet, même suivie d'un redémarrage du Pi, ne perd donc aucun changement : tout repart dans l'ordre à la reconnexion. La file est bornée à 5000 messages (les plus anciens partent en premier), pour ne pas remplir la carte SD.
+- **Statut du Pi** (`pi_status.py`, partie 2) : un fil d'exécution publie toutes les 60 s la fréquence d'analyse mesurée (`fps`, sur les 30 dernières images) et la température du processeur (`cpu_temp`, lue dans `/sys/class/thermal/thermal_zone0/temp`). Sur un PC sans ce fichier, la mesure est simplement omise. Un statut n'est jamais mis dans la file locale : hors ligne, la dernière volonté dit déjà `online: false`.
 - Les noms de place sont vérifiés avant d'entrer dans un topic (pas de `/`, `+`, `#`).
 
-Réglages par variables d'environnement : `MQTT_HOST` et `MQTT_PASSWORD` (obligatoires), `MQTT_PORT` (8883), `MQTT_USERNAME` (`pi`), `MQTT_CA_FILE` (certificat du broker), `MQTT_PARKING` (`P1`).
+Réglages par variables d'environnement : `MQTT_HOST` et `MQTT_PASSWORD` (obligatoires), `MQTT_PORT` (8883), `MQTT_USERNAME` (`pi`), `MQTT_CA_FILE` (certificat du broker), `MQTT_PARKING` (`P1`), `MQTT_QUEUE_FILE` (`queue.db` ; `none` pour désactiver la file), `MQTT_STATUS_INTERVAL` (60 s).
 
 ```python
 with SpotPublisher(MqttConfig.from_env()) as publisher:
     for detections in camera:
         publisher.publish_changes(process_frame(smoother, detections, layout, config))
+        publisher.record_frame()      # alimente le `fps` du message de statut
 ```
 
 Essai à la main, sans caméra :
@@ -504,6 +512,20 @@ Essai à la main, sans caméra :
 export MQTT_HOST=... MQTT_PASSWORD=... MQTT_CA_FILE=mqtt-ca.pem
 python mqtt_client.py spot A3 occupied
 python mqtt_client.py event straddling --spots A3 A4
+python mqtt_client.py status              # publie le statut du Pi une fois
+python mqtt_client.py queue               # ce qui attend dans la file locale (sans se connecter)
 ```
 
-Tests (sans broker, un faux client remplace paho) : `python -m unittest test_mqtt_client -v`
+Vérifier la file locale hors ligne (sans broker) :
+
+```bash
+export MQTT_HOST=broker.invalide MQTT_PASSWORD=x
+python mqtt_client.py spot A3 occupied    # échoue à se connecter, mais garde le message
+python mqtt_client.py queue               # queue.db : 1 message(s) en attente
+```
+
+Tests (sans broker, un faux client remplace paho) :
+
+```bash
+python -m unittest test_mqtt_client test_offline_queue test_pi_status -v
+```

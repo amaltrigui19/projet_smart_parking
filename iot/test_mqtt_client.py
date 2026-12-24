@@ -11,6 +11,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 import mqtt_client
+from offline_queue import OfflineQueue
 from mqtt_client import (
     MqttConfig,
     MqttConfigError,
@@ -25,6 +26,9 @@ CHANGE = {"spot": "A3", "state": "occupied", "since": "2026-12-02T10:02:11Z"}
 
 
 class FakeInfo:
+    def __init__(self, mid=0):
+        self.mid = mid
+
     def wait_for_publish(self, timeout=None):
         pass
 
@@ -42,8 +46,10 @@ class FakeClient:
         self.loop_started = False
         self.disconnected = False
         self.reconnect_delays = None
+        self.next_mid = 1
         self.on_connect = None
         self.on_disconnect = None
+        self.on_publish = None
 
     def will_set(self, topic, payload, qos=0, retain=False):
         self.will = (topic, payload, qos, retain)
@@ -65,7 +71,13 @@ class FakeClient:
 
     def publish(self, topic, payload, qos=0, retain=False):
         self.published.append((topic, payload, qos, retain))
-        return FakeInfo()
+        info = FakeInfo(self.next_mid)
+        self.next_mid += 1
+        return info
+
+    # Simule le PUBACK du broker pour le dernier message publié
+    def broker_confirms(self, mid):
+        self.on_publish(self, None, mid, 0, None)
 
     # Simule le broker
     def broker_accepts(self):
@@ -287,6 +299,123 @@ class WithSmootherTest(unittest.TestCase):
         self.assertEqual(len(fake.published), 1)
         self.assertEqual(json.loads(fake.published[0][1]),
                          {"spot": "A3", "state": "occupied", "since": "2026-12-02T10:00:00Z"})
+
+
+class OfflineQueueIntegrationTest(unittest.TestCase):
+    """Partie 2 : file locale (SQLite) branchée sur le client."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.queue = OfflineQueue(f"{self.directory.name}/queue.db")
+        self.addCleanup(self.queue.close)
+        self.fake = FakeClient()
+        config = MqttConfig(host="broker.test", password="secret")
+        self.publisher = SpotPublisher(config, client_factory=lambda _: self.fake,
+                                       queue=self.queue)
+
+    def test_offline_message_is_queued_and_not_published(self):
+        self.assertIsNone(self.publisher.publish_change(CHANGE))
+        self.assertEqual(self.fake.published, [])
+        self.assertEqual(len(self.queue), 1)
+
+    def test_queued_messages_leave_at_reconnection(self):
+        self.publisher.publish_change(CHANGE)
+        self.publisher.publish_event({"type": "forbidden_zone", "zone": "allee1"})
+
+        self.fake.broker_accepts()          # reconnexion -> flush
+
+        topics = [topic for topic, *_ in self.fake.published]
+        self.assertIn("parking/P1/spots/A3", topics)
+        self.assertIn("parking/P1/events", topics)
+
+    def test_queue_order_is_kept(self):
+        for state in ("occupied", "free", "occupied"):
+            self.publisher.publish_change({**CHANGE, "state": state})
+        self.fake.broker_accepts()
+        states = [json.loads(payload)["state"]
+                  for topic, payload, *_ in self.fake.published if "spots" in topic]
+        self.assertEqual(states, ["occupied", "free", "occupied"])
+
+    def test_message_leaves_the_queue_only_once_confirmed(self):
+        self.fake.broker_accepts()
+        info = self.publisher.publish_change(CHANGE)
+        self.assertEqual(len(self.queue), 1)        # publié, pas encore confirmé
+
+        self.fake.broker_confirms(info.mid)
+        self.assertEqual(len(self.queue), 0)
+
+    def test_an_unconfirmed_message_survives_a_reboot(self):
+        self.publisher.publish_change(CHANGE)       # hors ligne
+        self.queue.close()                          # redémarrage du Pi
+
+        reopened = OfflineQueue(f"{self.directory.name}/queue.db")
+        self.addCleanup(reopened.close)
+        fake = FakeClient()
+        publisher = SpotPublisher(MqttConfig(host="h", password="x"),
+                                  client_factory=lambda _: fake, queue=reopened)
+        fake.broker_accepts()
+        self.assertIn("parking/P1/spots/A3", [topic for topic, *_ in fake.published])
+
+    def test_without_queue_file_the_part_1_behaviour_is_kept(self):
+        publisher, fake = make_publisher()           # queue_file absent
+        self.assertIsNone(publisher.queue)
+        self.assertIsNotNone(publisher.publish_change(CHANGE))
+        self.assertEqual(len(fake.published), 1)
+
+    def test_status_is_never_queued(self):
+        """Un statut hors ligne ne sert à rien : la dernière volonté dit déjà `online: false`."""
+        self.publisher.publish_status()
+        self.assertEqual(len(self.queue), 0)
+        self.assertEqual(self.fake.published, [])
+
+    def test_config_reads_the_queue_and_interval_from_env(self):
+        config = MqttConfig.from_env({"MQTT_HOST": "vm", "MQTT_PASSWORD": "pw",
+                                      "MQTT_QUEUE_FILE": f"{self.directory.name}/q.db",
+                                      "MQTT_STATUS_INTERVAL": "15"})
+        self.assertEqual(config.queue_file, f"{self.directory.name}/q.db")
+        self.assertEqual(config.status_interval, 15)
+
+    def test_queue_can_be_disabled_from_env(self):
+        config = MqttConfig.from_env({"MQTT_HOST": "vm", "MQTT_PASSWORD": "pw",
+                                      "MQTT_QUEUE_FILE": "none"})
+        self.assertIsNone(config.queue_file)
+
+    def test_bad_queue_directory_and_interval_are_rejected(self):
+        with self.assertRaises(MqttConfigError):
+            MqttConfig(host="h", password="x", queue_file="/pas/de/dossier/q.db")
+        with self.assertRaises(MqttConfigError):
+            MqttConfig(host="h", password="x", status_interval=0)
+
+
+class PiStatusIntegrationTest(unittest.TestCase):
+    """Partie 2 : statut du Pi publié sur parking/P1/pi/status."""
+
+    def test_status_follows_the_contract(self):
+        publisher, fake = make_publisher()
+        fake.broker_accepts()
+        fake.published.clear()
+
+        publisher.record_frame()
+        publisher.record_frame()
+        publisher.publish_status()
+
+        topic, payload, qos, retain = fake.published[-1]
+        self.assertEqual(topic, "parking/P1/pi/status")
+        self.assertEqual((qos, retain), (1, True))
+        self.assertTrue(json.loads(payload)["online"])
+
+    def test_nothing_is_published_while_offline(self):
+        publisher, fake = make_publisher()
+        publisher.publish_status()
+        self.assertEqual(fake.published, [])
+
+    def test_the_status_thread_stops_with_the_publisher(self):
+        publisher, fake = make_publisher(status_interval=0.01)
+        publisher.start()
+        fake.broker_accepts()
+        publisher.stop()
+        self.assertIsNone(publisher.status._thread)
 
 
 class CliTest(unittest.TestCase):

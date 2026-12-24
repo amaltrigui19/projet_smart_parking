@@ -5,6 +5,11 @@ resultats/
 # Sauf les modèles entraînés du projet (sprint 4 : iot/models/yolo_v1.pt)
 !models/*.pt
 
+# File locale des messages MQTT (sprint 6, partie 2)
+queue.db
+queue.db-wal
+queue.db-shm
+
 # Photos de test (droits d'auteur)
 photos_test/
 
