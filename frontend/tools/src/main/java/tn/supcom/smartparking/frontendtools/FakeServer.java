@@ -39,8 +39,10 @@ final class FakeServer {
 
     private final Path frontendDir;
     private final Path polygonsFile;
-    private final Auth auth = new Auth();
+    final Auth auth = new Auth();
     final Parking parking;
+    private final AdminRoutes admin;
+    final ReservationRoutes reservations;
     private final List<StaticRoot> staticRoots;
 
     private ServerSocket serverSocket;
@@ -52,6 +54,8 @@ final class FakeServer {
         this.frontendDir = frontendDir;
         this.polygonsFile = polygonsFile;
         this.parking = new Parking(seed);
+        this.admin = new AdminRoutes(this, auth, parking);
+        this.reservations = new ReservationRoutes(this, auth, parking, admin);
         this.staticRoots = List.of(
             new StaticRoot("/admin", frontendDir.resolve("back-office")),
             new StaticRoot("/shared", frontendDir.resolve("shared")),
@@ -97,9 +101,12 @@ final class FakeServer {
                 }
                 if (!broadcastRunning.get()) break;
                 ticks += 1;
+                reservations.sync();
                 String message = parking.randomChange();
-                parking.broadcast(message, false);
-                log.accept(message + " (" + parking.clientCount() + " client(s))");
+                if (message != null) {
+                    parking.broadcast(message, false);
+                    log.accept(message + " (" + parking.clientCount() + " client(s))");
+                }
                 if (ticks % 5 == 0) {
                     parking.broadcast(parking.piStatusJson(), true);
                 }
@@ -132,6 +139,8 @@ final class FakeServer {
 
     private void dispatch(HttpConnection conn) throws IOException {
         String path = conn.path;
+        if (admin.handle(conn)) return; // configuration et comptes (§2.10, §2.11)
+        if (reservations.handle(conn)) return; // réservations (§2.8)
         switch (conn.method) {
             case "GET" -> {
                 if (!path.startsWith("/api/")) {
@@ -161,7 +170,7 @@ final class FakeServer {
         }
     }
 
-    // ---------- Fichiers statiques : même disposition que Nginx ----------
+    // ---------- Fichiers statiques : même disposition que WildFly ----------
 
     private void serveStatic(HttpConnection conn) throws IOException {
         String urlPath = conn.path;
@@ -206,7 +215,7 @@ final class FakeServer {
 
     // ---------- Authentification (contrat §2.5) ----------
 
-    private boolean requireRole(HttpConnection conn, String role) throws IOException {
+    boolean requireRole(HttpConnection conn, String role) throws IOException {
         String actual = auth.tokenRole(conn.bearerToken());
         if (actual == null) {
             conn.sendError(401, "unauthenticated", "JWT absent, invalide ou expiré : reconnectez-vous.");
@@ -304,13 +313,13 @@ final class FakeServer {
             payload = auth.readToken(conn.bearerToken());
         }
         Auth.User u = payload == null ? null : auth.userById((String) payload.get("sub"));
-        if (u == null) {
+        if (u == null || !u.active) {
             conn.sendError(401, "unauthenticated", "JWT absent, invalide ou expiré : reconnectez-vous.");
             return;
         }
         conn.sendJson(200, "{\"id\":" + Json.quote(u.id) + ",\"name\":" + Json.quote(u.name)
             + ",\"email\":" + Json.quote(u.email) + ",\"role\":" + Json.quote(u.role)
-            + ",\"active\":" + u.active + ",\"permissions\":[]}");
+            + ",\"active\":" + u.active + ",\"permissions\":" + AdminRoutes.permissionsJson(u) + "}");
     }
 
     // ---------- Polygones (contrat §2.10) ----------
@@ -349,7 +358,7 @@ final class FakeServer {
     }
 
     /** Analyse le corps JSON de la requête ; répond 400 et renvoie null si malformé ou non objet. Tenir Json.LOCK. */
-    private Value parseOrNull(HttpConnection conn) throws IOException {
+    Value parseOrNull(HttpConnection conn) throws IOException {
         Value data;
         try {
             data = Json.parse(conn.bodyAsUtf8());
@@ -364,7 +373,7 @@ final class FakeServer {
         return data;
     }
 
-    private static String stringField(Value data, String key) {
+    static String stringField(Value data, String key) {
         if (!data.hasMember(key)) return "";
         Value v = data.getMember(key);
         return v.isString() ? v.asString() : "";
@@ -377,6 +386,7 @@ final class FakeServer {
             conn.sendError(401, "unauthenticated", "JWT absent, invalide ou expiré : reconnectez-vous.");
             return;
         }
+        reservations.sync();
         conn.sendJson(200, parking.fullStateJson());
     }
 
@@ -424,7 +434,7 @@ final class FakeServer {
         }
     }
 
-    private static String queryParam(String query, String name) {
+    static String queryParam(String query, String name) {
         if (query == null || query.isEmpty()) return "";
         for (String pair : query.split("&")) {
             int eq = pair.indexOf('=');

@@ -3,21 +3,29 @@ Sprint 5 — Régler les seuils d'occupation sur la VALIDATION (jamais sur le te
 
 1. Confiance : toutes les images de validation. Détections justes, fausses et manquées par seuil
    (IoU >= 0,5), avec les fonctions d'entrainement/evaluer_modele.py.
-2. Recouvrement : les images de validation du lot 3, les seules dont on connaît le plan. Ce lot est
-   synthétique et généré avec une graine fixe : on rejoue son générateur (la version qui a produit le
-   lot, lue dans l'historique Git) pour retrouver les polygones des places et les places occupées.
-   Les boîtes rejouées sont comparées aux labels du dataset : au moindre écart, l'étape est annulée.
-   Les états sont ensuite calculés par occupation.py à partir des détections du modèle.
+2. Recouvrement : les images de validation dont on connaît le plan des places, lu dans
+   iot/dataset/places_validation.json (produit par annotation/plans_validation.py, non commité) :
+   les vraies photos `maquette_` (recalées sur le fond imprimé) et les images synthétiques du lot 2
+   (générateur rejoué). Les résultats sont donnés à part pour chacune des deux sources, puis ensemble.
+   Les états sont calculés par occupation.py à partir des détections du modèle.
 
+Vérité terrain des places, règle fixe et indépendante du seuil testé (PART_DANS_PLACE) : pour chaque
+voiture annotée, part de sa boîte (label) dans chaque place.
+- au moins 20 % dans une seule place : la place est occupée ;
+- au moins 20 % dans chacune de deux places : voiture à cheval sur ces deux places ;
+- moins de 20 % dans toute place : voiture hors des places (allée, zone interdite, hors feuille).
 Les voitures à cheval sont comptées à part : dire laquelle des deux places est « occupée » est un choix.
 Colonne « cheval » : voitures vues sur les DEUX places, ce que lira la règle `straddling` du sprint 8.
 
 Règle de choix : le meilleur F1. À égalité, le seuil le plus haut (moins de fausses détections sur de
 vraies images) ; pour le recouvrement, le plus haut qui voit encore 80 % des voitures à cheval sur leurs
-deux places, pour ne pas annoncer libre une place à moitié prise.
+deux places, pour ne pas annoncer libre une place à moitié prise. Le recouvrement est choisi sur
+l'ensemble des images ; les tableaux par source montrent si les vraies photos donnent le même choix.
 
 Utilisation (depuis la racine du dépôt, dataset en place) :
+    python iot/annotation/plans_validation.py          # une fois : plans des places
     python iot/tune_thresholds.py
+    python iot/tune_thresholds.py --model iot/models/yolo_v1.pt
     python iot/tune_thresholds.py --confidences 0.3 0.4 0.5 --overlaps 0.3 0.4 0.5
 Le script n'écrit rien : reporter les valeurs retenues dans occupation_config.json.
 """
@@ -25,27 +33,23 @@ Le script n'écrit rien : reporter les valeurs retenues dans occupation_config.j
 from __future__ import annotations
 
 import argparse
-import random
-import subprocess
+import json
 import sys
-import types
 from dataclasses import dataclass
 from pathlib import Path
 
-from shapely.geometry import Polygon
+from shapely.geometry import box as rectangle
 
 IOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(IOT / "entrainement"))
 
 from evaluer_modele import CLES, DATA_PAR_DEFAUT, compter, dossier_images, verites  # noqa: E402
-from occupation import Layout, Spot, compute_spot_states, detections_from_yolo  # noqa: E402
+from occupation import Layout, compute_spot_states, detections_from_yolo, parse_layout  # noqa: E402
 
-# Version du générateur qui a produit le lot 3 (maquette de 60 x 40 cm, avant le passage à 45 x 30)
-LOT3_GENERATOR = "c56b5b5:iot/annotation/generer_synthetique.py"
-LOT3_SEED = 3
-LOT3_IMAGES = 300
-LABEL_TOLERANCE_PX = 1.5   # arrondis possibles d'une version d'OpenCV à l'autre
+PLANS_PAR_DEFAUT = IOT / "dataset" / "places_validation.json"
+PART_DANS_PLACE = 0.20     # part de la boîte annotée dans une place pour la compter (vérité terrain)
 STRADDLING_SHARE = 0.8     # part des voitures à cheval à voir sur leurs deux places
+SOURCES = {"maquette_": "vraies photos maquette_", "synth_": "synthétiques du lot 2"}
 
 
 @dataclass
@@ -70,81 +74,37 @@ def best_thresholds(f1_by_threshold: dict[float, float]) -> list[float]:
     return [threshold for threshold, f1 in f1_by_threshold.items() if f1 == best]
 
 
-# --- Vérité terrain des places (lot 3) -------------------------------------------------------
+# --- Vérité terrain des places ------------------------------------------------------------------
 
 
-def scene_from_cars(generator, matrix, cars) -> Scene:
-    spots = [
-        Spot(spot_id, Polygon(generator.vers_pixels(matrix, generator.coins_rect(*rect))))
-        for spot_id, rect in generator.PLACES_CM.items()
-    ]
+def scene_from_boxes(layout: Layout, boxes) -> Scene:
+    """Règle PART_DANS_PLACE appliquée aux boîtes annotées (x1, y1, x2, y2) : voir l'en-tête."""
     occupied, straddled = set(), []
-    for (x_cm, y_cm), _angle, case in cars:
-        # Places de la rangée, de la plus proche de la voiture à la plus éloignée
-        near = sorted(
-            (abs(x + width / 2 - x_cm), spot_id)
-            for spot_id, (x, y, width, height) in generator.PLACES_CM.items()
-            if y <= y_cm <= y + height
+    for x1, y1, x2, y2 in boxes:
+        car = rectangle(x1, y1, x2, y2)
+        shares = sorted(
+            ((car.intersection(spot.polygon).area / car.area, spot.id) for spot in layout.spots), reverse=True
         )
-        if case == "place":
-            occupied.add(near[0][1])
-        elif case == "cheval":
-            straddled.append((near[0][1], near[1][1]))
-    layout = Layout("P1", (generator.LARGEUR, generator.HAUTEUR), spots, [])
+        inside = [spot_id for share, spot_id in shares if share >= PART_DANS_PLACE]
+        if len(inside) == 1:
+            occupied.add(inside[0])
+        elif len(inside) >= 2:
+            straddled.append((inside[0], inside[1]))
     return Scene(layout, occupied, straddled)
 
 
-def same_labels(generator, boxes, label_file: Path) -> bool:
-    replayed = [line for line in (generator.ligne_yolo(box) for box, _ in boxes) if line]
-    expected = label_file.read_text(encoding="utf-8").splitlines()
-    if len(replayed) != len(expected):
-        return False
-    size = (generator.LARGEUR, generator.HAUTEUR) * 2
-    return all(
-        abs(float(a) - float(b)) * scale <= LABEL_TOLERANCE_PX
-        for left, right in zip(replayed, expected)
-        for a, b, scale in zip(left.split()[1:], right.split()[1:], size)
-    )
-
-
-def replay_lot3(images: list[Path]) -> dict[Path, Scene]:
-    """Plan et places occupées des images du lot 3 présentes dans `images`. ValueError si impossible."""
-    wanted = {image.stem: image for image in images if image.stem.startswith("synth_lot3_")}
-    if not wanted:
-        raise ValueError("aucune image du lot 3 dans la validation")
-    source = subprocess.run(["git", "show", LOT3_GENERATOR], cwd=IOT, capture_output=True)
-    if source.returncode != 0:
-        raise ValueError(f"{LOT3_GENERATOR} introuvable dans l'historique Git (clone partiel ?)")
-    generator = types.ModuleType("lot3_generator")
-    generator.__file__ = str(IOT / "annotation" / "generer_synthetique.py")
-    exec(compile(source.stdout.decode("utf-8"), LOT3_GENERATOR, "exec"), generator.__dict__)
-
-    # generer_image() ne renvoie ni la caméra ni les voitures : on les note au passage
-    seen = {}
-
-    def spy(name):
-        original = getattr(generator, name)
-
-        def wrapper(rng):
-            seen[name] = original(rng)
-            return seen[name]
-
-        setattr(generator, name, wrapper)
-
-    spy("camera_aleatoire")
-    spy("choisir_voitures")
-
-    rng = random.Random(LOT3_SEED)
-    scenes = {}
-    for number in range(1, LOT3_IMAGES + 1):
-        _, boxes, _ = generator.generer_image(rng)
-        rng.randint(70, 95)   # qualité JPEG tirée par le générateur : garde la même suite aléatoire
-        image = wanted.get(f"{generator.PREFIXE}{number:05d}")
-        if image is None:
-            continue
-        if not same_labels(generator, boxes, image.parent.parent / "labels" / f"{image.stem}.txt"):
-            raise ValueError(f"{image.name} : les boîtes rejouées ne correspondent pas aux labels")
-        scenes[image] = scene_from_cars(generator, seen["camera_aleatoire"][0], seen["choisir_voitures"][0])
+def load_scenes(plans_path: Path, images: list[Path], truth) -> dict[Path, Scene]:
+    """Scènes des images de validation qui ont un plan. ValueError si aucune."""
+    if not plans_path.exists():
+        raise ValueError(f"{plans_path} introuvable : lancer iot/annotation/plans_validation.py")
+    plans = json.loads(plans_path.read_text(encoding="utf-8"))
+    scenes = {
+        image: scene_from_boxes(parse_layout(plans[image.name], strict=False), truth[image])
+        for image in images
+        if image.name in plans
+    }
+    if not scenes:
+        raise ValueError(f"aucune image de la validation dans {plans_path.name}")
     return scenes
 
 
@@ -167,7 +127,7 @@ def tune_confidence(truth, predictions, thresholds) -> float:
     return max(best_thresholds(f1_by_threshold))
 
 
-def tune_overlap(scenes, predictions, thresholds, confidence) -> float:
+def overlap_table(title, scenes, predictions, thresholds, confidence) -> float:
     occupied, free, straddling = [], [], []   # recouvrements mesurés, selon la vérité terrain
     for image, scene in scenes.items():
         states = compute_spot_states(predictions[image], scene.layout, confidence_threshold=confidence)
@@ -178,8 +138,8 @@ def tune_overlap(scenes, predictions, thresholds, confidence) -> float:
             if spot_id not in ambiguous:
                 (occupied if spot_id in scene.occupied else free).append(value)
 
-    print(f"\n2. Recouvrement (confiance >= {confidence:.2f}) : {len(scenes)} images du lot 3, "
-          f"{len(occupied)} places occupées, {len(free)} libres, {len(straddling)} voitures à cheval")
+    print(f"\n{title} : {len(scenes)} images, {len(occupied)} places occupées, {len(free)} libres, "
+          f"{len(straddling)} voitures à cheval")
     print(f"{'seuil':>6}{'justes':>8}{'fausses':>9}{'manquées':>10}{'précision':>11}{'rappel':>8}{'F1':>8}"
           f"{'cheval':>9}")
     f1_by_threshold, seen_on_both = {}, {}
@@ -198,6 +158,19 @@ def tune_overlap(scenes, predictions, thresholds, confidence) -> float:
     return max(enough) if enough else min(best)
 
 
+def tune_overlap(scenes, predictions, thresholds, confidence) -> float:
+    print(f"\n2. Recouvrement (confiance >= {confidence:.2f}, vérité : part de boîte >= {PART_DANS_PLACE:.2f})")
+    for prefix, title in SOURCES.items():
+        part = {image: scene for image, scene in scenes.items() if image.name.startswith(prefix)}
+        if part:
+            choice = overlap_table(f"2.{list(SOURCES).index(prefix) + 1} {title}", part, predictions,
+                                   thresholds, confidence)
+            print(f"Choix sur cette source seule : {choice:.2f}")
+    print("Voitures à cheval (vérité, à contrôler à l'œil) : "
+          + ", ".join(f"{image.stem} {a}/{b}" for image, scene in scenes.items() for a, b in scene.straddled))
+    return overlap_table("2.3 ensemble", scenes, predictions, thresholds, confidence)
+
+
 def threshold(text: str) -> float:
     value = float(text)
     if not 0 < value <= 1:
@@ -207,8 +180,11 @@ def threshold(text: str) -> float:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Régler les seuils d'occupation sur la validation")
-    parser.add_argument("--model", type=Path, default=IOT / "models" / "yolo_v1.pt")
+    parser.add_argument("--model", type=Path, default=IOT / "models" / "yolo_v2.pt",
+                        help="modèle YOLO (défaut : yolo_v2.pt ; iot/models/yolo_v1.pt pour l'ancien)")
     parser.add_argument("--data", type=Path, default=DATA_PAR_DEFAUT, help="data.yaml du dataset découpé")
+    parser.add_argument("--plans", type=Path, default=PLANS_PAR_DEFAUT,
+                        help="plans des places par image (annotation/plans_validation.py)")
     parser.add_argument("--confidences", type=threshold, nargs="+",
                         default=[0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60, 0.70])
     parser.add_argument("--overlaps", type=threshold, nargs="+",
@@ -239,7 +215,8 @@ def main() -> int:
     confidence = tune_confidence(truth, predictions, sorted(set(args.confidences)))
     overlap = None
     try:
-        overlap = tune_overlap(replay_lot3(images), predictions, sorted(set(args.overlaps)), confidence)
+        scenes = load_scenes(args.plans, images, truth)
+        overlap = tune_overlap(scenes, predictions, sorted(set(args.overlaps)), confidence)
     except ValueError as error:
         print(f"\n2. Recouvrement : non mesuré ({error})")
 

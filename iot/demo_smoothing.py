@@ -6,7 +6,7 @@ boîte de voiture sur la place, qui passe par occupation.py puis smoothing.py, c
 
 Utilisation (depuis la racine du dépôt) :
     python iot/demo_smoothing.py                    # affichage seul
-    python iot/demo_smoothing.py --publish          # + envoi MQTT au serveur local (pile Docker lancée)
+    python iot/demo_smoothing.py --publish          # + envoi MQTT au serveur local (broker local lancé)
     python iot/demo_smoothing.py --publish --host smartparking-supcom.mooo.com
 
 Avec --publish, chaque changement validé part sur parking/P1/spots/<id> (contrat §5.1 : TLS, retain,

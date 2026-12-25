@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Mosquitto (paquet Ubuntu), sur 127.0.0.1 seulement, sans connexion anonyme :
-#   1883  en clair, pour les essais sur la VM ou par tunnel SSH
-#   8883  en TLS avec un certificat auto-signé pour localhost : le serveur Java ne parle qu'en TLS,
-#         et /api/health teste ce port
+# Mosquitto (paquet Ubuntu), sans connexion anonyme :
+#   1883  en clair, sur 127.0.0.1 seulement, pour les essais sur la VM ou par tunnel SSH
+#   8883  en TLS : le serveur Java ne parle qu'en TLS, et /api/health teste ce port.
+#         Avec le certificat Let's Encrypt (copié par le hook de 60-https.sh) : public, pour le Pi.
+#         Sinon : 127.0.0.1 seulement, certificat auto-signé pour localhost.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 require_root
@@ -45,6 +46,16 @@ ACL
 chown root:mosquitto "$base.acl"
 chmod 640 "$base.acl"
 
+if [ -f /etc/mosquitto/smartparking.le.cert.pem ]; then
+  tls="listener 8883
+certfile /etc/mosquitto/smartparking.le.cert.pem
+keyfile /etc/mosquitto/smartparking.le.key.pem"
+else
+  tls="listener 8883 127.0.0.1
+certfile $base.cert.pem
+keyfile $base.key.pem"
+fi
+
 cat > /etc/mosquitto/conf.d/smartparking.conf <<CONF
 # Écrit par infra/40-mosquitto.sh : ne pas modifier à la main
 allow_anonymous false
@@ -53,9 +64,7 @@ acl_file $base.acl
 
 listener 1883 127.0.0.1
 
-listener 8883 127.0.0.1
-certfile $base.cert.pem
-keyfile $base.key.pem
+$tls
 CONF
 systemctl enable -q mosquitto
 systemctl reset-failed mosquitto   # après plusieurs échecs, systemd refuserait de redémarrer

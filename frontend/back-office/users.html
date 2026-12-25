@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="fr" data-app="back-office" data-service-worker="/admin/service-worker.js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Comptes et autorisations · Back office · Smart Parking</title>
+  <meta name="theme-color" content="#0b5d5d">
+  <meta name="robots" content="noindex">
+  <link rel="manifest" href="/admin/manifest.json">
+  <link rel="icon" href="/shared/icons/icon-192.png" type="image/png">
+  <link rel="stylesheet" href="/shared/css/base.css">
+  <link rel="stylesheet" href="/admin/css/management.css">
+</head>
+<!-- Hidden until the session is checked (shared/js/protected-page.js). Filled by /admin/js/users.js. -->
+<body hidden>
+  <header class="app-header">
+    <a href="/admin/dashboard.html" class="logo-link"><img src="/shared/icons/icon-192.png" alt="Tableau de bord" width="40" height="40"></a>
+    <h1>Smart Parking</h1>
+    <span class="app-label">Back office</span>
+    <span id="network-status" class="badge" role="status">En ligne</span>
+  </header>
+
+  <div class="session-bar">
+    <span>Comptes · <strong id="user-name"></strong></span>
+    <button id="logout-button" class="button-secondary" type="button">Se déconnecter</button>
+  </div>
+
+  <main class="management">
+    <section class="page-intro">
+      <h2>Comptes et autorisations</h2>
+      <p>Conducteurs et opérateurs, autorisations de stationnement PMR et électriques.</p>
+    </section>
+
+    <div id="page-message" class="message info" role="status" hidden></div>
+
+    <div class="split split-wide">
+      <section aria-labelledby="list-title">
+        <h3 id="list-title">Comptes <span id="user-count" class="count"></span></h3>
+        <form id="filters" class="form filters" role="search">
+          <label>Rechercher
+            <input id="filter-text" type="search" placeholder="Nom ou email" autocomplete="off">
+          </label>
+          <label>Rôle
+            <select id="filter-role">
+              <option value="">Tous</option>
+              <option value="DRIVER">Conducteurs</option>
+              <option value="OPERATOR">Opérateurs</option>
+            </select>
+          </label>
+          <label>État
+            <select id="filter-active">
+              <option value="">Tous</option>
+              <option value="true">Actifs</option>
+              <option value="false">Désactivés</option>
+            </select>
+          </label>
+        </form>
+        <div class="table-scroll">
+          <table class="table">
+            <thead>
+              <tr><th scope="col">Compte</th><th scope="col">Rôle</th><th scope="col">État</th><th scope="col">Autorisations</th><th scope="col"><span class="sr-only">Action</span></th></tr>
+            </thead>
+            <tbody id="user-rows"></tbody>
+          </table>
+        </div>
+        <p id="user-empty" class="note" hidden>Aucun compte ne correspond.</p>
+      </section>
+
+      <div>
+        <!-- One panel at a time: the selected account, or the creation form. -->
+        <section id="edit-panel" class="panel" aria-labelledby="edit-title" hidden>
+          <h3 id="edit-title" tabindex="-1"></h3>
+          <p id="edit-email" class="note"></p>
+          <form id="edit-form" class="form" novalidate>
+            <label>Nom <input id="edit-name" type="text" autocomplete="off" maxlength="100"></label>
+            <label>Rôle
+              <select id="edit-role">
+                <option value="DRIVER">Conducteur</option>
+                <option value="OPERATOR">Opérateur</option>
+              </select>
+            </label>
+            <label class="check"><input id="edit-active" type="checkbox"> Compte actif</label>
+            <p id="edit-own" class="note">C'est votre compte : vous ne pouvez ni le désactiver, ni changer son rôle.</p>
+            <div class="actions">
+              <button class="button" type="submit">Enregistrer</button>
+              <button id="edit-close" class="button-secondary" type="button">Fermer</button>
+            </div>
+          </form>
+
+          <h4>Autorisations</h4>
+          <ul id="permission-list" class="item-list"></ul>
+          <p id="permission-empty" class="note">Aucune autorisation.</p>
+          <form id="permission-form" class="form" novalidate>
+            <div class="field-grid">
+              <label>Type
+                <select id="permission-type">
+                  <option value="accessible">PMR</option>
+                  <option value="electric">Électrique</option>
+                </select>
+              </label>
+              <label>Dernier jour (facultatif) <input id="permission-end" type="date"></label>
+            </div>
+            <button class="button-secondary" type="submit">Donner l'autorisation</button>
+          </form>
+          <div id="edit-message" class="message" role="status" hidden></div>
+        </section>
+
+        <section id="create-panel" class="panel" aria-labelledby="create-title">
+          <h3 id="create-title">Nouveau compte</h3>
+          <form id="create-form" class="form" novalidate>
+            <label>Nom <input id="create-name" type="text" autocomplete="off" maxlength="100"></label>
+            <label>Email <input id="create-email" type="email" autocomplete="off"></label>
+            <label>Mot de passe provisoire
+              <input id="create-password" type="password" autocomplete="new-password">
+              <span class="field-hint">8 caractères au minimum</span>
+            </label>
+            <label>Rôle
+              <select id="create-role">
+                <option value="DRIVER">Conducteur</option>
+                <option value="OPERATOR">Opérateur</option>
+              </select>
+            </label>
+            <button class="button" type="submit">Créer le compte</button>
+          </form>
+          <div id="create-message" class="message" role="status" hidden></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="app-footer">Smart Parking · Back office · SUP'COM</footer>
+
+  <script type="module" src="/shared/js/pwa.js"></script>
+  <script type="module" src="/shared/js/protected-page.js"></script>
+  <script type="module" src="/admin/js/users.js"></script>
+</body>
+</html>

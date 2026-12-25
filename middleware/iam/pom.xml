@@ -20,16 +20,16 @@
         <dependency>
             <groupId>org.mongodb</groupId>
             <artifactId>mongodb-driver-sync</artifactId>
-            <version>5.15.0</version>
+            <version>5.17.0</version>
         </dependency>
         <!-- JWT et JWK (RS256, kid, JWKS) : bibliothèque reconnue, en Java pur -->
         <dependency>
             <groupId>com.nimbusds</groupId>
             <artifactId>nimbus-jose-jwt</artifactId>
-            <version>10.11</version>
+            <version>10.11.1</version>
         </dependency>
 
-        <!-- Argon2id (hachage des mots de passe) : Bouncy Castle, en Java pur (pas de bibliothèque native dans Docker).
+        <!-- Argon2id (hachage des mots de passe) : Bouncy Castle, en Java pur (pas de bibliothèque native à installer).
              Seule l'API « légère » (Argon2BytesGenerator) est utilisée : aucun fournisseur JCA à enregistrer. -->
         <dependency>
             <groupId>org.bouncycastle</groupId>
@@ -72,7 +72,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
-                <version>3.6.1</version>
+                <version>3.7.0</version>
             </plugin>
         </plugins>
     </build>

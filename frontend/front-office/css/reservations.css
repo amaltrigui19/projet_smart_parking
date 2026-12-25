@@ -1,0 +1,11 @@
+/* Booking page: free spots and "my reservations". Colors come from base.css and parking-map.css. */
+.spot-list, .reservation-list { display: grid; gap: 8px; margin: 0 0 20px; padding: 0; list-style: none; }
+.spot-line, .reservation { padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.spot-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.spot-line div { display: grid; }
+.spot-line span, .reservation p { color: var(--text-muted); font-size: 0.9rem; }
+.spot-line .button:disabled { cursor: not-allowed; }
+.reservation p { margin: 4px 0; }
+.reservation-head { display: flex; justify-content: space-between; gap: 12px; }
+.reservation[data-state="active"], .reservation[data-state="in_progress"] { border-color: var(--primary); }
+.parking-map [data-spot].free { cursor: pointer; }

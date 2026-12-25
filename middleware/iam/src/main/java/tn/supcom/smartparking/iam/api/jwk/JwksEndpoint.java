@@ -14,7 +14,7 @@ import tn.supcom.smartparking.iam.controllers.JwksController;
  * {@code GET /.well-known/jwks.json} · public → 200, les clés publiques des JWT (format JWK, avec {@code kid}).
  *
  * <p>Tant que l'IAM est embarqué dans api.war, la route est servie sous {@code /api/.well-known/jwks.json} ;
- * Nginx publie {@code /.well-known/jwks.json} vers cette adresse (voir middleware/iam/README.md).
+ * WildFly publie {@code /.well-known/jwks.json} vers cette adresse (voir middleware/iam/README.md).
  */
 @Path("/.well-known/jwks.json")
 @RequestScoped

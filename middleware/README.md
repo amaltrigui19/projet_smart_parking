@@ -48,53 +48,33 @@ Toutes les erreurs ont le format du contrat (§2.1) : `{"erreur": "code_court", 
 | `privee.pem` (PKCS#8, **secret**) | `iam/EmetteurJwt`, au premier jeton émis | **signer** les jetons à la connexion |
 | `publique.pem` | MicroProfile JWT de WildFly (`api/src/main/resources/META-INF/microprofile-config.properties`) | **vérifier** chaque jeton reçu |
 
-`server/docker-compose.yml` monte `server/jwt/` en lecture seule dans le conteneur `wildfly` (`/opt/smartparking/jwt`), et indique `JWT_CLE_PRIVEE_FICHIER=/opt/smartparking/jwt/privee.pem`. Autres possibilités : mettre le contenu PEM de la clé privée dans la variable `JWT_CLE_PRIVEE`, ou changer l'emplacement de la clé publique avec `MP_JWT_VERIFY_PUBLICKEY_LOCATION`.
+Sur la VM, `infra/20-secrets.sh` génère la clé dans `/etc/smartparking/jwt/keys/` et WildFly la lit par `JWT_KEYS_DIR` (voir [`infra/README.md`](../infra/README.md)).
 
 - Changer les clés (`--forcer`) rend invalides tous les jetons déjà émis : les utilisateurs se reconnectent.
-- Sur la VM, `privee.pem` doit être lisible par l'uid 1000 (utilisateur `jboss` du conteneur, qui est aussi l'utilisateur `ubuntu`).
 
 ## Compte exploitant de démo
 
-L'inscription publique crée seulement des conducteurs (US-01). Pour la démo, si `EXPLOITANT_EMAIL` et `EXPLOITANT_MOT_DE_PASSE` sont définis dans `server/.env`, WildFly crée ce compte **EXPLOITANT** au démarrage s'il n'existe pas encore (`iam/CompteExploitantDemo`). Un compte existant n'est pas modifié, et le mot de passe n'apparaît jamais dans les journaux.
-
-```bash
-# dans server/.env (jamais commité)
-EXPLOITANT_EMAIL=exploitant@smartparking.test
-EXPLOITANT_MOT_DE_PASSE=<openssl rand -hex 12>
-```
-
-Journal attendu (`docker compose logs wildfly`) : `Compte exploitant de démo créé : exploitant@smartparking.test`, ou `… existe déjà, inchangé.`
+L'inscription publique crée seulement des conducteurs (US-01). Pour la démo, si `OPERATOR_EMAIL` et `OPERATOR_PASSWORD` sont définis pour WildFly, il crée ce compte **OPERATOR** au démarrage s'il n'existe pas encore. Un compte existant n'est pas modifié, et le mot de passe n'apparaît jamais dans les journaux. Sur la VM, l'adresse vient de `infra/config.env` et le mot de passe est généré par `infra/20-secrets.sh`.
 
 ## Lancer
 
-Rien à installer à part Docker : l'image compile `api.war` avec Maven (Java 21), puis le déploie dans WildFly.
-
-```bash
-./server/scripts/generer-cles-jwt.sh       # une seule fois
-cd server
-docker compose up -d --build
-curl -k https://localhost/api/sante
-```
-
-Procédure complète : [`docs/installation-serveur.md`](../docs/installation-serveur.md).
+Tout tourne en natif, sans Docker : voir [`infra/README.md`](../infra/README.md) (installation et déploiement de la VM).
 
 ## Tester
 
-**Tests unitaires** (80 tests : 29 dans `core` pour la conversion Java ↔ MongoDB, les identifiants et les modèles, 31 dans `iam` pour le hachage, le JWT et les entrées, 20 dans `api` pour la validation et la conversion des polygones), sans Java ni Maven sur le PC :
+**Tests unitaires**, avec Java 25 et Maven installés :
 
 ```bash
-docker run --rm -v "$PWD/middleware:/src" -v smartparking-m2:/root/.m2 -w /src maven:3.9-eclipse-temurin-21 mvn -B test
+cd middleware && mvn test
 ```
-
-(Git Bash sous Windows : préfixer par `MSYS_NO_PATHCONV=1`. Avec Java 21 et Maven installés : `cd middleware && mvn test`.)
 
 Attendu : `Tests run: 6`, puis `Tests run: 31`, puis `Tests run: 20`, chaque fois avec `Failures: 0, Errors: 0`, puis `BUILD SUCCESS`.
 
 **Test réel des routes**, serveur lancé :
 
 ```bash
-./server/scripts/tester-auth.sh                                   # https://localhost
-EXPLOITANT_EMAIL=... EXPLOITANT_MOT_DE_PASSE=... ./server/scripts/tester-auth.sh   # + compte de démo
+./server/scripts/test-auth.sh                                   # https://localhost
+OPERATOR_EMAIL=... OPERATOR_PASSWORD=... ./server/scripts/test-auth.sh   # + compte de démo
 ```
 
 Attendu : `… vérification(s) réussie(s), 0 en échec`. Le script vérifie :
@@ -135,7 +115,7 @@ Le `GET` reconstruit le fichier depuis les deux collections, avec les places tri
 **Tester**, serveur lancé et données d'exemple chargées (`./server/scripts/executer-mongo.sh server/mongo/seed.js`) :
 
 ```bash
-EXPLOITANT_EMAIL=... EXPLOITANT_MOT_DE_PASSE=... ./server/scripts/tester-polygones.sh
+OPERATOR_EMAIL=... OPERATOR_PASSWORD=... ./server/scripts/test-polygons.sh
 ```
 
 Attendu : `15 vérification(s) réussie(s), 0 en échec`. Le script vérifie :
@@ -150,7 +130,7 @@ Le fichier de départ est remis à la fin.
 **Relire pour la démo** (le jeton vient de `POST /api/auth/connexion` avec le compte exploitant) :
 
 ```bash
-python frontend/outils/relire_polygones.py --url https://localhost --cacert server/certs/ca.pem --jeton <jwt-exploitant>
+python frontend/outils/relire_polygones.py --url https://localhost --jeton <jwt-exploitant>
 ```
 
 > Les polygones **provisoires** du seed (`server/mongo/seed.js`) touchent le bord de l'image : la rangée B a des points à `y = 480`, et `allee1` à `x = 640`. Une image en 640 × 480 va de 0 à 639 et de 0 à 479 : le serveur refuse donc de **réenregistrer** ces polygones tels quels, et `relire_polygones.py` les signale. Cela disparaît dès la vraie calibration ; la correction du seed est proposée à Amal (borner les points à 639 et 479).
@@ -162,7 +142,7 @@ python frontend/outils/relire_polygones.py --url https://localhost --cacert serv
 | Quoi | Version | Où c'est fixé |
 |---|---|---|
 | Java | **25** (LTS) | `pom.xml` (`maven.compiler.release`), `.github/workflows/*.yml` (`java-version`) |
-| WildFly | **42.0.1.Final** | `Dockerfile` (image `42.0.1.Final-jdk25`) et, en installation native, la version posée sur la VM |
+| WildFly | **42.0.1.Final** | `infra/50-wildfly.sh` et `.github/workflows/ci.yml` |
 | Jakarta EE | 11.0.0 | `pom.xml` (`jakarta.jakartaee-api`, `provided`) |
 | MicroProfile Config | 3.1.3 | `pom.xml` (`provided`) |
 | MicroProfile JWT | 2.2.1 | `api/pom.xml` (`provided`) |
@@ -189,11 +169,8 @@ Les deux modules déployés respectent la structure demandée :
 `iam/` et `core/` sont des bibliothèques (`jar`), pas des applications web : la structure `webapp`
 ne les concerne pas.
 
-**Ce qui a changé au sprint 5** : `ROOT.war` était assemblé par des instructions `COPY` du
-`Dockerfile`, et son `web.xml` traînait hors de tout module Maven. Seul Docker savait le construire,
-ce qui bloquait l'installation native demandée par l'encadrant. C'est maintenant le module `web/`,
-construit par `mvn package` comme `api.war`. Le `Dockerfile` ne fait plus qu'une chose : copier les
-deux WAR produits par Maven.
+**Ce qui a changé au sprint 5** : `ROOT.war` est construit par le module Maven `web/`, avec `mvn package`,
+comme `api.war`.
 
 ### Utilisation correcte de WildFly
 
@@ -206,7 +183,7 @@ de fichiers à côté.
 | Configuration | **MicroProfile Config** de WildFly (`@ConfigProperty`), 48 injections | Aucun `System.getenv` ni `System.getProperty` dans le code de production : `grep -rn "System.getenv\|System.getProperty" middleware --include=*.java` ne renvoie rien hors tests |
 | Vérification des JWT | **MicroProfile JWT** de WildFly (`@LoginConfig(authMethod = "MP-JWT")` sur `ApiApplication`), clé publique par JWKS | Un jeton falsifié est refusé par WildFly **avant** d'atteindre JAX-RS ; `web.xml` renvoie alors le format d'erreur du contrat §2.1 au lieu de la page HTML de WildFly |
 | Autorisation | Annotations **`@RolesAllowed`** sur les ressources JAX-RS, activées par `resteasy.role.based.security` dans `web.xml` | `server/scripts/test-auth.sh`, section « Rôles sur les routes métier » : un conducteur reçoit `403` (et non `401`) sur une route d'exploitation |
-| Service du frontend | **WildFly** (`ROOT.war`), pas Nginx | `nginx.conf` ne sert aucun fichier de l'application : toutes ses `location` sont des `proxy_pass` vers WildFly. Seul le défi ACME de Let's Encrypt (`/.well-known/acme-challenge/`) reste local, et il n'appartient pas à l'application |
+| Service du frontend | **WildFly** (`ROOT.war`) | La CI démarre un vrai WildFly et vérifie que `/` et `/admin/` répondent 200 |
 | WebSocket temps réel | **Jakarta WebSocket** de WildFly (`SpotsWebSocket`) | `/api/ws/spots`, jeton vérifié à la poignée de main |
 | Sérialisation JSON | **JSON-P** de WildFly | Aucune bibliothèque JSON embarquée dans les WAR |
 
@@ -219,7 +196,6 @@ vérification, elle, revient à WildFly).
 ```
 middleware/
 ├── pom.xml                    # parent : Java 25, Jakarta EE 11, modules iam, core, api, web
-├── Dockerfile                 # Maven (compilation) puis WildFly 42.0.1 : copie api.war et ROOT.war
 ├── web/                       # ROOT.war : les deux PWA servies par WildFly sous « / »
 │   ├── pom.xml                # assemble frontend/{front-office,back-office,shared} (maven-war-plugin)
 │   └── src/main/webapp/WEB-INF/web.xml   # page d'accueil, types MIME, cookies de session
@@ -271,18 +247,11 @@ Collections du contrat §2.14, dans `core/` :
 
 P1 et ses 8 places (contrat 4.3). Les polygones sont **provisoires** : ils sont calculés à partir du plan en cm, en attendant la calibration réelle.
 
-Depuis la racine du dépôt, MongoDB démarré (`docker compose -f server/docker-compose.yml up -d mongo`) :
+Depuis la racine du dépôt, MongoDB démarré (sur la VM, `infra/seed.sh` charge le plan si la base est vide) :
 
 ```bash
-# Linux / Git Bash
-./server/scripts/executer-mongo.sh server/mongo/seed.js     # remplit la base (relançable, sans doublons)
-./server/scripts/executer-mongo.sh server/mongo/relire.js   # affiche les places et leurs polygones
-```
-
-```powershell
-# Windows PowerShell
-.\server\scripts\executer-mongo.ps1 server\mongo\seed.js
-.\server\scripts\executer-mongo.ps1 server\mongo\relire.js
+mongosh "<URI de la base smartparking>" --file server/mongo/seed.js        # relançable, sans doublons
+mongosh "<URI de la base smartparking>" --file server/mongo/read-back.js   # affiche les places et leurs polygones
 ```
 
 Résultat attendu : `Seed terminé : 1 parking, 8 places.`, puis 8 lignes de places et la zone `allee1`.
@@ -375,28 +344,17 @@ Le serveur s'abonne au broker Mosquitto et enregistre les anomalies envoyées pa
 
 Un message invalide est journalisé (`Anomaly message rejected (…)`) et ignoré : la connexion reste ouverte.
 
-Variables d'environnement de WildFly (`server/docker-compose.yml`) :
+Variables d'environnement de WildFly (sur la VM : `/etc/smartparking/wildfly.env`, écrit par `infra/50-wildfly.sh`) :
 
 | Variable | Défaut | Rôle |
 |---|---|---|
-| `MQTT_HOST`, `MQTT_PORT` | `mqtt`, `8883` | Broker |
+| `MQTT_HOST`, `MQTT_PORT` | `mqtt`, `8883` | Broker (sur la VM : `localhost`) |
 | `MQTT_USER`, `MQTT_PASSWORD_SERVER` | `server`, — | Compte du serveur ; sans mot de passe, pas de connexion (avertissement au démarrage) |
 | `MQTT_TLS_CA_FILE` | `/opt/smartparking/certs/ca.pem` | CA locale acceptée **en plus** des autorités de Java (ignorée si le fichier n'existe pas, cas de Let's Encrypt sur la VM) |
-| `MQTT_TLS_HOSTNAME` | `${DOMAIN}` dans compose | Nom vérifié dans le certificat du broker (WildFly le joint sous le nom `mqtt`, mais le certificat de la VM ne contient que le domaine) |
+| `MQTT_TLS_HOSTNAME` | vide | Nom vérifié dans le certificat du broker (sur la VM, WildFly le joint par `localhost`, mais le certificat ne contient que le domaine) |
 | `MQTT_ENABLED` | `true` | `false` : pas de connexion au broker |
 
-Démo (pile lancée, mot de passe du Pi dans `$MDP_PI`) :
-
-```bash
-cd server
-docker compose exec mqtt mosquitto_pub -h localhost -p 8883 --cafile /mosquitto/certs/ca.pem \
-  -u pi -P "$MDP_PI" -q 1 -t parking/P1/events \
-  -m '{"type":"straddling","spots":["A3","A4"],"ts":"2026-11-30T10:02:11Z"}'
-docker compose logs wildfly | grep Anomaly       # Anomaly evt_… (straddling) saved
-# le tableau de bord exploitant (abonné à /api/ws/spots) reçoit {"type":"event", ...}
-```
-
-Vérifié le 28 novembre 2026 sur une pile Docker isolée (mqtt, mongo, wildfly) : connexion TLS avec vérification du nom, 2 anomalies enregistrées, doublon ignoré, place inconnue / `overstay` / JSON invalide refusés, message WebSocket reçu par l'exploitant et pas par le conducteur.
+Démo : publier un message `parking/P1/events` avec le compte `pi`, puis chercher `Anomaly` dans `journalctl -u wildfly`.
 
 Tests : `core/events/AnomalyMessageParserTest`, `core/events/AnomalyManagerTest` (dépôts en mémoire), `core/mqtt/MqttSubscriberTest` (routage par topic, nom du certificat).
 
@@ -413,11 +371,11 @@ Le serveur s'abonne à `parking/P1/spots/+` (contrat §5.1) : `{"spot":"A3","sta
 - Message invalide (JSON, `state` inconnu, topic et `spot` différents) ou place inconnue : journalisé (`Spot state message rejected (…)`) et ignoré ; la connexion reste ouverte.
 - La route de simulation `PUT /api/spots/{id}/state` reste disponible pour la démo sans broker.
 
-Démo (pile lancée, depuis la racine du dépôt) : `mosquitto_pub` tourne dans le conteneur `mqtt`, avec le compte `pi` ; le mot de passe n'est jamais affiché.
+Démo, depuis la racine du dépôt (mot de passe du Pi dans `MQTT_PASSWORD_PI`, jamais affiché) :
 
 ```bash
-./server/scripts/publish-spot.sh A3 occupied          # Windows : .\server\scripts\publish-spot.ps1 A3 occupied
-docker compose -f server/docker-compose.yml logs wildfly | grep "Spot state"
+./server/scripts/publish-spot.sh A3 occupied
+# sur la VM : journalctl -u wildfly | grep "Spot state"
 # le plan ouvert dans la PWA (abonné à /api/ws/spots) passe A3 en « occupée » sans recharger
 ```
 

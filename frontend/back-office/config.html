@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="fr" data-app="back-office" data-service-worker="/admin/service-worker.js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Configuration du parking · Back office · Smart Parking</title>
+  <meta name="theme-color" content="#0b5d5d">
+  <meta name="robots" content="noindex">
+  <link rel="manifest" href="/admin/manifest.json">
+  <link rel="icon" href="/shared/icons/icon-192.png" type="image/png">
+  <link rel="stylesheet" href="/shared/css/base.css">
+  <link rel="stylesheet" href="/admin/css/management.css">
+</head>
+<!-- Hidden until the session is checked (shared/js/protected-page.js). Filled by /admin/js/config.js. -->
+<body hidden>
+  <header class="app-header">
+    <a href="/admin/dashboard.html" class="logo-link"><img src="/shared/icons/icon-192.png" alt="Tableau de bord" width="40" height="40"></a>
+    <h1>Smart Parking</h1>
+    <span class="app-label">Back office</span>
+    <span id="network-status" class="badge" role="status">En ligne</span>
+  </header>
+
+  <div class="session-bar">
+    <span>Configuration · <strong id="user-name"></strong></span>
+    <button id="logout-button" class="button-secondary" type="button">Se déconnecter</button>
+  </div>
+
+  <main class="management">
+    <section class="page-intro">
+      <h2>Configuration du parking</h2>
+      <p>Type et durée maximale des places, zones interdites, tarif et délais.</p>
+    </section>
+
+    <div id="page-message" class="message info" role="status" hidden></div>
+
+    <section aria-labelledby="plan-title">
+      <h3 id="plan-title">Plan et places</h3>
+      <div class="split">
+        <div>
+          <div id="plan" class="plan"></div>
+          <ul class="plan-legend">
+            <li><span class="type-swatch type-standard"></span>Standard</li>
+            <li><span class="type-swatch type-accessible"></span>PMR</li>
+            <li><span class="type-swatch type-electric"></span>Électrique</li>
+            <li><span class="type-swatch type-zone"></span>Zone interdite</li>
+          </ul>
+        </div>
+
+        <form id="spot-form" class="panel form" novalidate>
+          <h4 id="spot-title">Choisissez une place</h4>
+          <p id="spot-help" class="note">Cliquez sur une place du plan ou sur « Modifier » dans le tableau.</p>
+          <div id="spot-fields" class="form" hidden>
+            <label>Type
+              <select id="spot-type">
+                <option value="standard">Standard</option>
+                <option value="accessible">PMR</option>
+                <option value="electric">Électrique</option>
+              </select>
+            </label>
+            <label>Durée maximale (minutes)
+              <input id="spot-duration" type="number" min="1" step="1" inputmode="numeric">
+            </label>
+            <button class="button" type="submit">Enregistrer la place</button>
+          </div>
+          <div id="spot-message" class="message" role="status" hidden></div>
+        </form>
+      </div>
+
+      <div class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr><th scope="col">Place</th><th scope="col">Type</th><th scope="col">Durée maximale</th><th scope="col"><span class="sr-only">Action</span></th></tr>
+          </thead>
+          <tbody id="spot-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="zones-title">
+      <h3 id="zones-title">Zones interdites</h3>
+      <p class="note">Position sur le plan, en centimètres depuis le coin en haut à gauche. Le contour vu par la caméra se dessine dans la <a href="/admin/calibration.html">calibration</a>, avec le même nom.</p>
+      <p id="zones-read-only" class="note" hidden>Lecture seule : ce serveur ne permet pas encore de modifier le plan.</p>
+      <div class="split">
+        <div>
+          <ul id="zone-list" class="item-list"></ul>
+          <p id="zone-empty" class="note" hidden>Aucune zone interdite.</p>
+        </div>
+        <form id="zone-form" class="panel form" novalidate hidden>
+          <h4 id="zone-title">Nouvelle zone</h4>
+          <label>Nom
+            <input id="zone-id" type="text" autocomplete="off" spellcheck="false" placeholder="allee2">
+          </label>
+          <div class="field-grid">
+            <label>Gauche (cm) <input id="zone-x" type="number" min="0" step="1" inputmode="numeric"></label>
+            <label>Haut (cm) <input id="zone-y" type="number" min="0" step="1" inputmode="numeric"></label>
+            <label>Largeur (cm) <input id="zone-width" type="number" min="1" step="1" inputmode="numeric"></label>
+            <label>Hauteur (cm) <input id="zone-height" type="number" min="1" step="1" inputmode="numeric"></label>
+          </div>
+          <div class="actions">
+            <button id="zone-submit" class="button" type="submit">Ajouter la zone</button>
+            <button id="zone-cancel" class="button-secondary" type="button" hidden>Annuler</button>
+          </div>
+        </form>
+      </div>
+      <div id="zone-message" class="message" role="status" hidden></div>
+    </section>
+
+    <section aria-labelledby="settings-title">
+      <h3 id="settings-title">Tarif et délais</h3>
+      <form id="settings-form" class="panel form" novalidate hidden>
+        <div class="field-grid">
+          <label><span>Tarif horaire (<span id="currency">TND</span>)</span>
+            <input name="hourly_rate" type="text" inputmode="decimal" autocomplete="off">
+          </label>
+          <label>Verrou de guidage (minutes)
+            <input name="lock_min" type="number" min="1" step="1" inputmode="numeric">
+          </label>
+          <label>Confirmation d'arrivée (secondes)
+            <input name="arrival_confirmation_s" type="number" min="1" step="1" inputmode="numeric">
+          </label>
+          <label>Expiration d'une réservation (minutes)
+            <input name="reservation_timeout_min" type="number" min="1" step="1" inputmode="numeric">
+          </label>
+          <label>Avertissement avant la fin (minutes)
+            <input name="end_warning_min" type="number" min="1" step="1" inputmode="numeric">
+          </label>
+          <label>Pi hors ligne après (minutes)
+            <input name="pi_offline_min" type="number" min="1" step="1" inputmode="numeric">
+          </label>
+        </div>
+        <div class="actions"><button class="button" type="submit">Enregistrer les réglages</button></div>
+      </form>
+      <div id="settings-message" class="message" role="status" hidden></div>
+    </section>
+  </main>
+
+  <footer class="app-footer">Smart Parking · Back office · SUP'COM</footer>
+
+  <script type="module" src="/shared/js/pwa.js"></script>
+  <script type="module" src="/shared/js/protected-page.js"></script>
+  <script type="module" src="/admin/js/config.js"></script>
+</body>
+</html>

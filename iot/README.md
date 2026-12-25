@@ -29,7 +29,8 @@ seuls de petits messages texte (état des places, événements) quittent le Pi.
 | S5 | Lissage temporel et réglage des seuils sur la validation (voir [Étape 3](#étape-3--lissage-et-réglage-des-seuils-sprint-5)) | **fait** |
 | S5 | Vérification des seuils sur de vraies photos de la maquette | à faire (maquette pas encore construite) |
 | S8 | Anomalies (voiture à cheval, zone interdite) | à faire |
-| S4–S5 | Client MQTT (TLS, file locale hors ligne) | à faire |
+| S6 | Client MQTT 1 : TLS, publication des changements, reconnexion automatique (voir [Étape 4](#étape-4--client-mqtt-sprint-6)) | **fait** |
+| S6 | Client MQTT 2 : file locale hors ligne, statut du Pi (température, fréquence) (voir [Étape 4](#étape-4--client-mqtt-sprint-6)) | **fait** |
 | S6–S8 | Mesures de performance | à faire |
 | S9–S10 | Intégration, démo, documentation | à faire |
 
@@ -152,7 +153,7 @@ A4      occupied       0.875  #2
 
 - **Pas de lissage temporel** : chaque appel décrit une seule image. Le lissage (un
   changement validé après 3 images identiques) est la partie 2 du sprint 5.
-- **Pas de publication MQTT** : c'est `mqtt_client.py` au sprint 6.
+- **Pas de publication MQTT** : c'est `mqtt_client.py` ([étape 4](#étape-4--client-mqtt-sprint-6)).
 - **Pas de détection d'anomalies** : les règles du sprint 8 arrivent plus tard, mais
   `spot_overlaps()` et `forbidden_zone_overlaps()` exposent déjà les chiffres bruts dont
   elles auront besoin. Une voiture à cheval marque d'ailleurs **les deux places** comme
@@ -196,50 +197,94 @@ Une main devant la caméra ou une détection manquée fait clignoter l'état bru
 | Réglage | Valeur | Défaut si absent |
 |---|---|---|
 | `confidence_threshold` | `0.40` | celui d'`occupation.py` (`0.40`) |
-| `overlap_threshold` | `0.30` | celui d'`occupation.py` (`0.35`) |
+| `overlap_threshold` | `0.25` | celui d'`occupation.py` (`0.35`) |
 | `consecutive_frames` | `3` | `3` |
 
 Lu par `occupation_config.py` (`load_config()`). Une valeur invalide ou un nom inconnu provoque une erreur. La ligne de commande d'`occupation.py` ne lit pas ce fichier : elle garde ses propres options.
 
 ### Choix des seuils (`tune_thresholds.py`)
 
-Mesuré le 7 décembre 2026 avec `yolo_v1.pt`, sur la **validation uniquement** (jamais le test) :
+Mesuré le 21 décembre 2026 avec `yolo_v2.pt` (modèle par défaut du script ; `--model iot/models/yolo_v1.pt` pour l'ancien), sur la **validation v2 uniquement** (89 images, jamais le test) :
 
 ```bash
-python iot/tune_thresholds.py        # dataset en place dans iot/dataset/
+python iot/annotation/plans_validation.py   # une fois : plans des places (4 min environ)
+python iot/tune_thresholds.py
 ```
 
-**Confiance** (112 images, 757 voitures) : `0.40` a le meilleur F1.
+**Seuils retenus : `confidence_threshold = 0.40` (inchangé), `overlap_threshold = 0.25` (avant : `0.30`).**
 
-| Seuil | Justes | Fausses | Manquées | F1 |
-|---|---|---|---|---|
-| 0.25 | 753 | 18 | 4 | 0.9856 |
-| 0.30 | 753 | 15 | 4 | 0.9875 |
-| 0.35 | 753 | 10 | 4 | 0.9908 |
-| **0.40** | 753 | 10 | 4 | **0.9908** |
-| 0.45 | 751 | 9 | 6 | 0.9901 |
-| 0.50 | 750 | 8 | 7 | 0.9901 |
-| 0.60 | 747 | 8 | 10 | 0.9881 |
-| 0.70 | 739 | 3 | 18 | 0.9860 |
+#### v1 → v2
 
-**Recouvrement** (57 images du lot 3, 227 places occupées et 211 libres) : de `0.10` à `0.90`, **aucune erreur**. Une place libre ne dépasse jamais 0.07 et une place occupée ne descend jamais sous 0.93. Seules les 9 voitures à cheval départagent les seuils :
+| | v1, validation v1 (7 déc.) | v1, validation v2 | **v2, validation v2** |
+|---|---|---|---|
+| Images (confiance) | 112 | 89 | **89** |
+| À 0.40 : justes / fausses / manquées | 753 / 10 / 4 | 579 / 10 / 6 | **579 / 10 / 6** |
+| F1 à 0.40 | 0.9908 | 0.9864 | **0.9864** |
+| Meilleur F1 (confiance) | 0.35–0.40 | 0.35–0.40 | 0.45 (0.9881), voir plus bas |
+| Images (recouvrement) | 57 synthétiques (lot 3) | 34 photos + 38 synthétiques (lot 2) | **34 photos + 38 synthétiques** |
+| Erreurs de places de 0.20 à 0.70 | 0 | 0 | **0** |
+| Recouvrement max. sur une place libre / min. sur une occupée | 0.07 / 0.93 | 0.15 / 0.81 | **0.15 / 0.80** |
+| Voitures à cheval vues sur leurs deux places, à 0.25 | 8/9 | 12/14 (photos : 1/2) | **13/14 (photos : 2/2)** |
+| Même chose à 0.30 | 8/9 | 12/14 (photos : 1/2) | 11/14 (photos : 1/2) |
+| Recouvrement donné par la règle de choix | 0.30 | 0.30 | **0.25** |
 
-| Seuil | 0.20 | 0.25 | **0.30** | 0.35 | 0.40 | 0.45 | 0.50 |
-|---|---|---|---|---|---|---|---|
-| Voitures à cheval vues sur leurs deux places | 9/9 | 8/9 | **8/9** | 6/9 | 5/9 | 1/9 | 0/9 |
+#### Confiance : 0.40 gardé
 
-`0.30` est le seuil le plus haut qui en voit encore au moins 80 % : on n'annonce pas libre une place à moitié prise, et la règle `straddling` du sprint 8 a besoin des deux places.
+| Seuil | 0.25 | 0.30 | 0.35 | **0.40** | 0.45 | 0.50 | 0.60 | 0.70 |
+|---|---|---|---|---|---|---|---|---|
+| Fausses | 16 | 13 | 11 | **10** | 8 | 7 | 5 | 3 |
+| Manquées | 6 | 6 | 6 | **6** | 6 | 8 | 10 | 12 |
+| F1 | 0.9814 | 0.9839 | 0.9855 | **0.9864** | 0.9881 | 0.9872 | 0.9871 | 0.9871 |
 
-Le plan des places vient du générateur du lot 3, rejoué avec sa graine ; les boîtes rejouées doivent correspondre aux labels du dataset, sinon la mesure est annulée.
+Sur ce PC (CPU), le meilleur F1 est à 0.45, mais l'écart avec 0.40 tient à **2 fausses détections** (scores 0.406 et 0.448), toutes deux sur des photos aériennes CARPK et **aucune sur la maquette**. `evaluer_modele.py` lancé sur ce même PC donne les mêmes 10 fausses détections à 0.40, alors que la mesure d'Eya (fiche `models/yolo_v2/README.md`) en compte 6 et place le meilleur F1 à 0.40. L'écart vient donc de l'environnement d'exécution, pas du réglage. Un gain qui change d'une machine à l'autre et ne touche pas la maquette ne justifie pas de changer le seuil.
 
-> **Limites** : ces 57 images sont synthétiques, vues exactement du dessus, avec l'ancienne géométrie (60 × 40 cm) et des polygones parfaits. 9 voitures à cheval, c'est peu. Les deux seuils sont **à revérifier sur de vraies photos de la maquette**.
+#### Recouvrement : 0.30 → 0.25
+
+Fausses / manquées par place et voitures à cheval vues sur leurs **deux** places (confiance 0.40) :
+
+| Seuil | 0.10 | 0.15 | 0.20 | **0.25** | 0.30 | 0.35 | 0.40 | 0.45 | 0.50 | 0.80 | 0.90 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Photos `maquette_` (34 images, 68 places occupées, 200 libres) : erreurs | 3 fausses | 1 fausse | 0 | **0** | 0 | 0 | 0 | 0 | 0 | 1 manquée | 2 manquées |
+| Photos `maquette_` : à cheval | 2/2 | 2/2 | 2/2 | **2/2** | 1/2 | 1/2 | 1/2 | 0/2 | 0/2 | 0/2 | 0/2 |
+| Synthétiques lot 2 (38 images, 136 occupées, 144 libres) : erreurs | 2 fausses | 1 fausse | 0 | **0** | 0 | 0 | 0 | 0 | 0 | 0 | 3 manquées |
+| Synthétiques lot 2 : à cheval | 12/12 | 12/12 | 11/12 | **11/12** | 10/12 | 9/12 | 7/12 | 5/12 | 0/12 | 0/12 | 0/12 |
+| Ensemble : à cheval | 14/14 | 14/14 | 13/14 | **13/14** | 11/14 | 10/14 | 8/14 | 5/14 | 0/14 | 0/14 | 0/14 |
+
+De 0.20 à 0.70, aucune place n'est fausse ni manquée, sur les vraies photos comme sur les synthétiques : seules les voitures à cheval départagent. Avec la v2, **0.30 n'en voit plus que 11/14 (79 %)** sur leurs deux places, sous les 80 % de la règle, et 1 sur 2 sur les vraies photos. `0.25` est le seuil le plus haut qui en voit au moins 80 % (13/14, et 2/2 sur les photos). Il reste à 0.10 au-dessus du plus fort recouvrement mesuré sur une place libre (0.15). Les vraies photos seules donnent aussi 0.25 ; les synthétiques seules, 0.30.
+
+**Écart avec `occupation.py`** : la valeur par défaut d'`occupation.py` (`DEFAULT_OVERLAP_THRESHOLD = 0.35`, utilisée par sa ligne de commande et quand `occupation_config.json` est absent) n'est pas modifiée ici. À 0.35, la v2 ne fait toujours aucune erreur de place, mais ne voit plus que 10/14 voitures à cheval sur leurs deux places (1/2 sur les vraies photos). C'est le seuil de `occupation_config.json` (0.25) qui compte sur le Pi.
+
+#### Méthode
+
+**Plans des places.** `annotation/plans_validation.py` écrit `iot/dataset/places_validation.json`, **non versionné** comme le reste du dataset. Il contient un plan au format `places.json` (contrat §5.2) pour chaque image de validation dont on connaît la maquette :
+
+- **Vraies photos `maquette_` (34)** : la caméra bouge d'une photo à l'autre. Le zoom varie de 1.00 à 0.80 et le décalage va jusqu'à 160 px. Six photos (0192 à 0237) sont tournées de 90°, dont trois prises en biais. Un seul `places.json` ne convient donc à aucune série.
+  - Chaque photo est **recalée sur le fond imprimé** (`impression/generer_fond.py`, plan 45 × 30 cm) : points SIFT communs au fond rendu à 20 px/cm et à la photo, puis **homographie** par RANSAC.
+  - Les places A1–B4 et la zone `allee1` sont ensuite projetées du plan en cm vers les pixels de la photo.
+  - L'erreur médiane de reprojection va de 0.9 à 1.8 px selon la photo. Une photo à plus de 3 px serait refusée, ce qui n'arrive pour aucune.
+  - Les polygones ont été contrôlés à l'œil sur les 34 photos (option `--apercu`).
+- **Synthétiques `synth_s0_` (38)** : la vérité terrain du lot 2 (`scenes.jsonl`) n'a pas été gardée. Le générateur du commit `b4cc3d0` est donc rejoué avec la graine 0, dans un dossier temporaire, et son homographie cm → pixels est reprise.
+  - Les boîtes rejouées doivent être celles des labels, sinon l'image est refusée : 38/38 sont identiques.
+- Les 17 autres images (CARPK, toy-car) n'ont pas de plan : elles ne servent qu'au seuil de confiance.
+
+**Vérité « à cheval » : règle fixe, indépendante du seuil testé.** Pour chaque voiture annotée (sa boîte du label), on calcule la part de la boîte dans chaque place :
+
+- au moins **20 %** de la boîte dans **une seule** place : la place est occupée ;
+- au moins **20 % dans chacune de deux places** : la voiture est **à cheval** sur ces deux places (comptée à part, ses deux places ne sont pas jugées libres ou occupées) ;
+- moins de 20 % dans toute place : voiture hors des places (allée, zone interdite, hors de la feuille).
+
+Les 14 voitures à cheval obtenues ont toutes été **contrôlées à l'œil**. Ce sont 2 photos (`maquette_0127` A1/A2, `maquette_0138` A2/A3) et 12 synthétiques, et toutes sont bien sur la ligne entre deux places. Le générateur du lot 2 en annonçait 13 : la 13e (`synth_s0_00191`) ne déborde que de 13 % sur A3 ; la règle la compte en A4.
+
+Une place est déclarée occupée par `occupation.py` (métrique `min`) si son recouvrement est ≥ au seuil. « À cheval » vu = les deux places dépassent le seuil.
+
+> **Limites** : 2 voitures à cheval seulement sur les vraies photos, et 14 en tout : c'est peu, à compléter avec les prochaines photos de la maquette. La règle des 20 % juge la boîte droite du label, pas la forme de la voiture : sur une voiture tournée, elle peut compter un peu trop large (aucun cas trouvé ici).
 
 ### Démo (`demo_smoothing.py`)
 
 ```bash
 python iot/demo_smoothing.py               # séquence bruitée : 14 changements bruts, 2 validés
 python iot/demo_smoothing.py --frames 1    # sans lissage, pour comparer
-python iot/demo_smoothing.py --publish     # + envoi MQTT, pile Docker lancée : le plan change en direct
+python iot/demo_smoothing.py --publish     # + envoi MQTT, broker local lancé : le plan change en direct
 ```
 
 Avec `--publish` : TLS, compte `pi`, retain, QoS 1. Le mot de passe est lu dans `MQTT_PASSWORD_PI` (variable d'environnement, sinon `server/.env`). Pour la VM : `--host smartparking-supcom.mooo.com`.
@@ -294,7 +339,12 @@ iot/
 ├── tune_thresholds.py    # S5 : comparaison des seuils sur la validation
 ├── demo_smoothing.py     # S5 : séquence bruitée, envoi MQTT avec --publish
 ├── detecteur.py          # caméra + YOLO              (à venir)
-├── mqtt_client.py        # envoi + file locale       (à venir)
+├── mqtt_client.py        # S6 : envoi MQTT (TLS, changements, file locale, statut)
+├── offline_queue.py      # S6 : file locale des messages (SQLite, survit à un redémarrage)
+├── pi_status.py          # S6 : fréquence d'analyse et température du Pi
+├── test_mqtt_client.py   # S6 : tests du client (faux client paho)
+├── test_offline_queue.py # S6 : tests de la file locale
+├── test_pi_status.py     # S6 : tests du statut du Pi
 └── main.py               # boucle principale          (à venir)
 ```
 ## Résultats du test S1 — comparaison de 3 modèles pré-entraînés
@@ -425,3 +475,57 @@ iot/dataset/
 5. Au sprint 4 : répartir les lots en `entrainement/` et `validation/`, puis copier `dataset/data.yaml.exemple` en `dataset/data.yaml`.
 
 Les photos de la maquette nous appartiennent : elles pourront être partagées dans l'équipe, mais **elles ne vont pas non plus dans Git** (taille du dépôt).
+
+## Étape 4 — Client MQTT (sprint 6)
+
+```
+smoothing.py (changements validés) → mqtt_client.py → Mosquitto (TLS 8883) → serveur
+```
+
+`mqtt_client.py` publie ce que `smoothing.py` valide, au format du contrat ([`docs/contrats.md`](../docs/contrats.md) §5.1 et §5.3).
+
+| Topic | Contenu | QoS / retain |
+|---|---|---|
+| `parking/P1/spots/<id>` | `{"spot","state","since"}` à chaque **changement** | 1 / oui |
+| `parking/P1/events` | `{"type":"straddling"\|"forbidden_zone", ...}` | 1 / non |
+| `parking/P1/pi/status` | `{"online":true,"fps":0.8,"cpu_temp":61}` toutes les 60 s ; `{"online":false}` à l'arrêt ou par dernière volonté (LWT) | 1 / oui |
+
+- **TLS + mot de passe** (compte `pi`) ; le certificat et le nom d'hôte du broker sont vérifiés.
+- **Seulement les changements** : une image sans changement ne publie rien.
+- **Reconnexion automatique** (1 s à 30 s).
+- **File locale** (`offline_queue.py`, partie 2) : chaque message est écrit dans un fichier SQLite (`queue.db`, ignoré par Git) **avant** l'envoi et effacé seulement quand le broker l'a confirmé (PUBACK). Une coupure Internet, même suivie d'un redémarrage du Pi, ne perd donc aucun changement : tout repart dans l'ordre à la reconnexion. La file est bornée à 5000 messages (les plus anciens partent en premier), pour ne pas remplir la carte SD.
+- **Statut du Pi** (`pi_status.py`, partie 2) : un fil d'exécution publie toutes les 60 s la fréquence d'analyse mesurée (`fps`, sur les 30 dernières images) et la température du processeur (`cpu_temp`, lue dans `/sys/class/thermal/thermal_zone0/temp`). Sur un PC sans ce fichier, la mesure est simplement omise. Un statut n'est jamais mis dans la file locale : hors ligne, la dernière volonté dit déjà `online: false`.
+- Les noms de place sont vérifiés avant d'entrer dans un topic (pas de `/`, `+`, `#`).
+
+Réglages par variables d'environnement : `MQTT_HOST` et `MQTT_PASSWORD` (obligatoires), `MQTT_PORT` (8883), `MQTT_USERNAME` (`pi`), `MQTT_CA_FILE` (certificat du broker), `MQTT_PARKING` (`P1`), `MQTT_QUEUE_FILE` (`queue.db` ; `none` pour désactiver la file), `MQTT_STATUS_INTERVAL` (60 s).
+
+```python
+with SpotPublisher(MqttConfig.from_env()) as publisher:
+    for detections in camera:
+        publisher.publish_changes(process_frame(smoother, detections, layout, config))
+        publisher.record_frame()      # alimente le `fps` du message de statut
+```
+
+Essai à la main, sans caméra :
+
+```bash
+export MQTT_HOST=... MQTT_PASSWORD=... MQTT_CA_FILE=mqtt-ca.pem
+python mqtt_client.py spot A3 occupied
+python mqtt_client.py event straddling --spots A3 A4
+python mqtt_client.py status              # publie le statut du Pi une fois
+python mqtt_client.py queue               # ce qui attend dans la file locale (sans se connecter)
+```
+
+Vérifier la file locale hors ligne (sans broker) :
+
+```bash
+export MQTT_HOST=broker.invalide MQTT_PASSWORD=x
+python mqtt_client.py spot A3 occupied    # échoue à se connecter, mais garde le message
+python mqtt_client.py queue               # queue.db : 1 message(s) en attente
+```
+
+Tests (sans broker, un faux client remplace paho) :
+
+```bash
+python -m unittest test_mqtt_client test_offline_queue test_pi_status -v
+```

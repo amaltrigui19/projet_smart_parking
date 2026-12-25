@@ -1,7 +1,7 @@
 // Service worker of the BACK OFFICE (scope /admin/). The front office (/) has its own service worker.
 // Increase CACHE_VERSION whenever the shell changes, to renew the cache.
 const CACHE_PREFIX = 'sp-back-';
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v4';
 const CACHE = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
 const SHELL = [
@@ -10,6 +10,8 @@ const SHELL = [
   '/admin/dashboard.html',
   '/admin/live-map.html',
   '/admin/calibration.html',
+  '/admin/config.html',
+  '/admin/users.html',
   '/admin/offline.html',
   '/admin/manifest.json',
   '/admin/js/login.js',
@@ -17,8 +19,14 @@ const SHELL = [
   '/admin/js/dashboard-model.js',
   '/admin/js/calibration.js',
   '/admin/js/spot-validation.js',
+  '/admin/js/admin-ui.js',
+  '/admin/js/config.js',
+  '/admin/js/config-model.js',
+  '/admin/js/users.js',
+  '/admin/js/users-model.js',
   '/admin/css/calibration.css',
   '/admin/css/dashboard.css',
+  '/admin/css/management.css',
   '/shared/css/base.css',
   '/shared/css/parking-map.css',
   '/shared/js/pwa.js',
@@ -26,6 +34,7 @@ const SHELL = [
   '/shared/js/protected-page.js',
   '/shared/js/realtime.js',
   '/shared/js/live-map.js',
+  '/shared/js/map-drawing.js',
   '/shared/icons/icon-192.png',
   '/shared/icons/icon-512.png',
   '/shared/icons/icon-maskable-512.png',
