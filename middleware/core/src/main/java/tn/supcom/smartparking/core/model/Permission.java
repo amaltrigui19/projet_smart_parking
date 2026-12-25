@@ -3,9 +3,9 @@ package tn.supcom.smartparking.core.model;
 import java.time.Instant;
 
 /**
- * An accessible-spot or electric-spot permission, as stored in the {@code autorisations} collection (contract §2.14).
+ * An accessible-spot or electric-spot permission, as stored in the {@code permissions} collection (contract §2.14).
  *
- * @param id        API id ("aut_" + ObjectId); null before it is saved
+ * @param id        API id ("perm_" + ObjectId); null before it is saved
  * @param userId    API id of the driver ("u_…")
  * @param end       null = no end
  * @param grantedBy API id of the operator ("u_…"); null for sample data

@@ -1,5 +1,6 @@
 package tn.supcom.smartparking.iam.repository;
 
+import java.util.List;
 import java.util.Optional;
 import tn.supcom.smartparking.iam.exceptions.IamException;
 import tn.supcom.smartparking.iam.model.Role;
@@ -23,4 +24,20 @@ public interface UserRepository {
 
     /** Remplace l'empreinte du mot de passe (re-hachage avec de nouveaux paramètres). */
     void updatePasswordHash(String id, String passwordHash);
+
+    /**
+     * Les comptes, du plus récent au plus ancien (contrat §2.11, {@code GET /api/users}).
+     *
+     * @param role   ne garder que ce rôle ; null = tous
+     * @param active ne garder que les comptes actifs (true) ou désactivés (false) ; null = tous
+     */
+    List<User> findAll(Role role, Boolean active);
+
+    /**
+     * Modifie un compte (contrat §2.11, {@code PATCH /api/users/{id}}). Un paramètre null laisse
+     * le champ inchangé ; l'email et le mot de passe ne se modifient pas par cette route.
+     *
+     * @return le compte modifié, vide si l'identifiant est inconnu ou mal formé
+     */
+    Optional<User> update(String id, String name, Role role, Boolean active);
 }

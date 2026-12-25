@@ -4,15 +4,21 @@ import com.mongodb.ErrorCategory;
 import com.mongodb.MongoWriteException;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.FindOneAndUpdateOptions;
 import com.mongodb.client.model.IndexOptions;
 import com.mongodb.client.model.Indexes;
+import com.mongodb.client.model.ReturnDocument;
+import com.mongodb.client.model.Sorts;
 import com.mongodb.client.model.Updates;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Optional;
 import org.bson.Document;
+import org.bson.conversions.Bson;
 import org.bson.types.ObjectId;
 import tn.supcom.smartparking.iam.exceptions.IamException;
 import tn.supcom.smartparking.iam.model.Role;
@@ -70,6 +76,49 @@ public class MongoUserRepository implements UserRepository {
     @Override
     public void updatePasswordHash(String id, String passwordHash) {
         objectId(id).ifPresent(oid -> collection().updateOne(Filters.eq("_id", oid), Updates.set("password_hash", passwordHash)));
+    }
+
+    @Override
+    public List<User> findAll(Role role, Boolean active) {
+        List<Bson> filters = new ArrayList<>();
+        if (role != null) {
+            filters.add(Filters.eq("role", role.name()));
+        }
+        if (active != null) {
+            filters.add(Filters.eq("active", active));
+        }
+        Bson filter = filters.isEmpty() ? Filters.empty() : Filters.and(filters);
+        List<User> users = new ArrayList<>();
+        // _id d'un ObjectId est croissant dans le temps : trier dessus revient à trier par date de création.
+        collection().find(filter).sort(Sorts.descending("_id")).forEach(d -> users.add(toUser(d)));
+        return users;
+    }
+
+    @Override
+    public Optional<User> update(String id, String name, Role role, Boolean active) {
+        List<Bson> changes = new ArrayList<>();
+        if (name != null) {
+            changes.add(Updates.set("name", name));
+        }
+        if (role != null) {
+            changes.add(Updates.set("role", role.name()));
+        }
+        if (active != null) {
+            changes.add(Updates.set("active", active));
+        }
+        Optional<ObjectId> oid = objectId(id);
+        if (oid.isEmpty()) {
+            return Optional.empty();
+        }
+        if (changes.isEmpty()) {
+            // Rien à écrire : on renvoie le compte tel quel plutôt qu'une écriture vide (MongoDB la refuse).
+            return findById(id);
+        }
+        Document updated = collection().findOneAndUpdate(
+                Filters.eq("_id", oid.get()),
+                Updates.combine(changes),
+                new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
+        return Optional.ofNullable(updated).map(MongoUserRepository::toUser);
     }
 
     static Optional<ObjectId> objectId(String id) {
