@@ -26,6 +26,8 @@ frontend/
 │   ├── dashboard.html            # espace conducteur
 │   ├── live-map.html             # plan en temps réel
 │   ├── reservations.html         # réservation (js/reservations.js, js/reservations-model.js, css/reservations.css)
+│   ├── payment.html              # paiement simulé (js/payment.js, js/payment-model.js, css/payment.css)
+│   ├── history.html              # historique des réservations et des paiements (js/history.js)
 │   ├── offline.html, manifest.json, service-worker.js
 │   └── js/home.js, js/login.js
 ├── back-office/                  # servi sur /admin/
@@ -75,7 +77,7 @@ mvn -q compile exec:java -Dexec.mainClass=tn.supcom.smartparking.frontendtools.F
 - Front office : http://localhost:8000/ → *Se connecter* avec `conducteur@exemple.tn` / `conducteur123` (ou créer un compte).
 - Back office : http://localhost:8000/admin/ → `operateur@exemple.tn` / `operateur123`.
 
-La fausse API sert les dossiers comme WildFly (`/`, `/admin/`, `/shared/`) et implémente `register`, `login`, `me`, `GET` et `PUT /api/config/polygons`, `GET /api/spots`, `GET /api/parking`, la configuration (`/api/config/layout`, `/spots/{id}`, `/settings`), les comptes (`/api/users`), les réservations (`/api/reservations`, sans le paiement) et le WebSocket `/api/ws/spots` (un changement aléatoire toutes les 2 s). La configuration et les comptes sont gardés en mémoire : un redémarrage les remet à zéro. Bibliothèque standard du JDK uniquement (pas de framework HTTP, pas de Node.js). Jetons de test acceptés en plus : `operator` et `driver`.
+La fausse API sert les dossiers comme WildFly (`/`, `/admin/`, `/shared/`) et implémente `register`, `login`, `me`, `GET` et `PUT /api/config/polygons`, `GET /api/spots`, `GET /api/parking`, la configuration (`/api/config/layout`, `/spots/{id}`, `/settings`), les comptes (`/api/users`), les réservations (`/api/reservations`, paiement simulé compris) et le WebSocket `/api/ws/spots` (un changement aléatoire toutes les 2 s). La configuration et les comptes sont gardés en mémoire : un redémarrage les remet à zéro. Bibliothèque standard du JDK uniquement (pas de framework HTTP, pas de Node.js). Jetons de test acceptés en plus : `operator` et `driver`.
 
 Avec le vrai serveur (`server/`, `docs/installation-serveur.md`) : https://localhost/ et https://localhost/admin/.
 
@@ -167,7 +169,19 @@ Contrat : `docs/contrats.md` §2.8, story US-04. La page montre « mes réservat
 
 **État du serveur :** les routes `/api/reservations` ne sont pas encore sur `main`. En attendant, la page se teste avec `FakeServerMain` ; sur le vrai serveur, elle affiche « La réservation n'est pas encore disponible ».
 
-Dans la fausse API, une place réservée ne change plus au hasard (l'arrivée de la voiture se simule dans les tests) ; le délai est `reservation_timeout_min` (15 min, réglable sur la page de configuration). Le paiement et le montant sont au sprint 7.
+Dans la fausse API, une place réservée ne change plus au hasard (l'arrivée de la voiture se simule dans les tests) ; le délai est `reservation_timeout_min` (15 min, réglable sur la page de configuration).
+
+## Paiement simulé et historique (front office, `/payment.html`, `/history.html`)
+
+Contrat : `docs/contrats.md` §2.8 (sprint 7). Le paiement est **simulé** : aucune donnée bancaire n'est demandée ni enregistrée, le corps envoyé est seulement `{"method":"simulated"}` et c'est le **serveur** qui calcule le montant.
+
+- `/payment.html?id=r_7c21` : récapitulatif (place, arrivée, départ, durée), bouton « Payer (simulé) », puis le **reçu** (montant, date, numéro). Tant que la voiture est encore sur la place, la durée continue de compter.
+- Payable seulement après l'arrivée (`in_progress` ou `completed`). Les autres états affichent pourquoi il n'y a rien à payer.
+- `/history.html` : toutes mes réservations (filtres : toutes, à payer, payées, annulées et expirées), avec la durée, le montant et le numéro de reçu, plus les totaux. Un bouton « Payer (simulé) » mène à l'écran de paiement ; le même bouton apparaît sur `/reservations.html`.
+- Le conducteur ne lit pas le tarif (`GET /api/config/settings` est réservé à l'exploitant) : avant le paiement, la page annonce que le montant est calculé par le serveur, et ne devine aucun prix. `estimateAmount()` existe dans le modèle pour le jour où le tarif sera lisible côté conducteur.
+- Les règles sans DOM sont dans `js/payment-model.js` (testé par `PaymentModelTest`) : états payables, durée, quarts d'heure arrondis vers le haut (un au minimum), montants et filtres de l'historique.
+
+**État du serveur :** `POST /api/reservations/{id}/payment` n'est pas encore sur `main` (sprint 7, partie serveur). En attendant, les deux pages se testent avec `FakeServerMain`, qui implémente le paiement au format du contrat.
 
 ## Tableau de bord exploitant (`/admin/dashboard.html`)
 

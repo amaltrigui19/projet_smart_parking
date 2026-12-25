@@ -225,6 +225,14 @@ final class AdminRoutes {
 
     // ---------- Réglages ----------
 
+    /** Réglage décimal (le tarif horaire), avec une valeur de repli si le nom est inconnu. */
+    double setting(String name, double fallback) {
+        synchronized (settings) {
+            Number value = settings.get(name);
+            return value == null ? fallback : value.doubleValue();
+        }
+    }
+
     int setting(String name) {
         synchronized (settings) {
             return settings.get(name).intValue();

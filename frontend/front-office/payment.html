@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="fr" data-app="front-office" data-service-worker="/service-worker.js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paiement · Smart Parking</title>
+  <meta name="theme-color" content="#0b5d5d">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/shared/icons/icon-192.png" type="image/png">
+  <link rel="stylesheet" href="/shared/css/base.css">
+  <link rel="stylesheet" href="/css/reservations.css">
+  <link rel="stylesheet" href="/css/payment.css">
+</head>
+<!-- Hidden until the session is checked (shared/js/protected-page.js). The page is filled by js/payment.js. -->
+<body hidden>
+  <header class="app-header">
+    <a href="/dashboard.html" class="logo-link"><img src="/shared/icons/icon-192.png" alt="Espace conducteur" width="40" height="40"></a>
+    <h1>Smart Parking</h1>
+    <span id="network-status" class="badge" role="status">En ligne</span>
+  </header>
+
+  <div class="session-bar">
+    <span>Paiement · <strong id="user-name"></strong></span>
+    <button id="logout-button" class="button-secondary" type="button">Se déconnecter</button>
+  </div>
+
+  <main>
+    <section class="page-intro">
+      <h2>Paiement de mon stationnement</h2>
+      <div id="message" class="message" role="status" hidden></div>
+
+      <div id="summary" class="payment-card" hidden>
+        <p class="payment-spot">Place <strong id="summary-spot"></strong> · <span id="summary-state"></span></p>
+        <dl class="payment-details">
+          <div><dt>Arrivée</dt><dd id="summary-start">—</dd></div>
+          <div><dt>Départ</dt><dd id="summary-end">—</dd></div>
+          <div><dt>Durée</dt><dd id="summary-duration">—</dd></div>
+          <div id="amount-row" hidden><dt>Montant</dt><dd id="summary-amount">—</dd></div>
+        </dl>
+        <p id="still-parked" class="note" hidden>La voiture est encore sur la place : la durée est comptée jusqu'au paiement.</p>
+        <p id="amount-unknown" class="note">Le montant est calculé par le serveur au moment du paiement, d'après le tarif du parking.</p>
+        <button id="pay-button" class="button" type="button">Payer (simulé)</button>
+        <p class="note">Paiement <strong>simulé</strong> : aucune donnée bancaire n'est demandée ni enregistrée.</p>
+      </div>
+
+      <div id="receipt" class="payment-card receipt" hidden>
+        <h3>Reçu</h3>
+        <dl class="payment-details">
+          <div><dt>Place</dt><dd id="receipt-spot">—</dd></div>
+          <div><dt>Durée</dt><dd id="receipt-duration">—</dd></div>
+          <div><dt>Montant payé</dt><dd id="receipt-amount">—</dd></div>
+          <div><dt>Payé le</dt><dd id="receipt-paid-at">—</dd></div>
+          <div><dt>Numéro de reçu</dt><dd id="receipt-number">—</dd></div>
+        </dl>
+      </div>
+
+      <p class="payment-links">
+        <a class="button-secondary" href="/history.html">Historique</a>
+        <a class="button-secondary" href="/reservations.html">Mes réservations</a>
+      </p>
+    </section>
+  </main>
+
+  <footer class="app-footer">Smart Parking · Cloud of Things · SUP'COM</footer>
+
+  <script type="module" src="/shared/js/pwa.js"></script>
+  <script type="module" src="/shared/js/protected-page.js"></script>
+  <script type="module" src="/js/payment.js"></script>
+</body>
+</html>

@@ -67,5 +67,7 @@ export function describeReservation(r) {
     stateLabel: STATE_LABELS[r.state] || r.state,
     cancellable: r.state === 'active',
     counting: r.state === 'active',
+    // Sprint 7: once the car has arrived, the reservation can be paid (payment-model.js, contract §2.8).
+    payable: r.state === 'in_progress' || r.state === 'completed',
   };
 }

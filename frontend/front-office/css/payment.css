@@ -1,0 +1,47 @@
+/* Payment screen and history (sprint 7). Colors come from base.css. */
+.payment-card {
+  padding: 16px;
+  margin-bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.payment-card h3 { margin: 0 0 12px; font-size: 1.1rem; }
+.payment-spot { margin: 0 0 12px; font-size: 1.1rem; }
+.payment-details { display: grid; gap: 8px; margin: 0 0 16px; }
+.payment-details > div { display: flex; justify-content: space-between; gap: 12px; }
+.payment-details dt { color: var(--text-muted); }
+.payment-details dd { margin: 0; font-weight: 600; text-align: right; }
+.receipt { border-color: var(--ok); }
+.payment-card .note { margin: 12px 0 0; color: var(--text-muted); }
+.payment-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.payment-links a { text-decoration: none; }
+
+.totals { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 16px; }
+.totals > div {
+  flex: 1 1 110px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.totals dt { color: var(--text-muted); font-size: 0.85rem; }
+.totals dd { margin: 4px 0 0; font-size: 1.15rem; font-weight: 700; }
+
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.filter {
+  padding: 6px 12px;
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.filter[aria-pressed="true"] { color: var(--text); border-color: var(--primary); font-weight: 600; }
+.filter:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+.reservation .amount { color: var(--text); font-weight: 600; }
+.reservation[data-state="paid"] { border-color: var(--ok); }
+.reservation .button { display: inline-block; margin-top: 8px; text-decoration: none; }
