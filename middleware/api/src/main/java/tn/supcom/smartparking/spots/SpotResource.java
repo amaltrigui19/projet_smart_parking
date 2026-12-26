@@ -20,7 +20,9 @@ import tn.supcom.smartparking.core.config.ParkingSettings;
 import tn.supcom.smartparking.core.exception.InvalidRequestException;
 import tn.supcom.smartparking.core.exception.NotFoundException;
 import tn.supcom.smartparking.core.model.SpotState;
+import tn.supcom.smartparking.core.reservations.ReservationManager;
 import tn.supcom.smartparking.core.spots.SpotManager;
+import tn.supcom.smartparking.core.spots.SpotView;
 
 /**
  * GET /api/spots and GET /api/spots/{id} (contract §2.6): the map of the parking, for every logged-in user.
@@ -34,6 +36,9 @@ public class SpotResource {
 
     @Inject
     SpotManager spotManager;
+
+    @Inject
+    ReservationManager reservationManager;
 
     @Inject
     ParkingSettings settings;
@@ -78,6 +83,11 @@ public class SpotResource {
         } catch (IllegalArgumentException e) {
             throw new InvalidRequestException("'state' doit être free ou occupied.");
         }
-        return SpotJson.detail(spotManager.updateState(id, state, null), true);
+        SpotView view = spotManager.updateState(id, state, null);
+        if (state == SpotState.OCCUPIED) {
+            // Same as a MQTT "occupied": the active reservation of the spot starts (PROVISOIRE).
+            reservationManager.arrive(id, view.since());
+        }
+        return SpotJson.detail(view, true);
     }
 }
