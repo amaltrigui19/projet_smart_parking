@@ -25,6 +25,7 @@ seuls de petits messages texte (état des places, événements) quittent le Pi.
 | S3 | Lot 1 rangé dans le dossier Google Drive de l'équipe ([Récupérer le lot 1](#récupérer-le-lot-1)) | **fait** |
 | S3 | Annotation des lots 2 et 3 (matériel de la maquette toujours absent : solution à décider en équipe) | à faire |
 | S4 | Fine-tuning YOLO11n sur les 3 lots, export NCNN, optimisation sur le Pi | à faire |
+| S7 | Export NCNN (et TFLite) du modèle, vérifié sur la validation (voir [Étape 5](#étape-5--export-pour-le-raspberry-pi-sprint-7)) | **fait** (sur PC ; mesure sur le Pi à faire) |
 | S5 | Calcul de l'occupation : recouvrement boîte/polygone (voir [Étape 2](#étape-2--calcul-de-loccupation-sprint-5)) | **fait** |
 | S5 | Lissage temporel et réglage des seuils sur la validation (voir [Étape 3](#étape-3--lissage-et-réglage-des-seuils-sprint-5)) | **fait** |
 | S5 | Vérification des seuils sur de vraies photos de la maquette | à faire (maquette pas encore construite) |
@@ -199,6 +200,7 @@ Une main devant la caméra ou une détection manquée fait clignoter l'état bru
 | `confidence_threshold` | `0.40` | celui d'`occupation.py` (`0.40`) |
 | `overlap_threshold` | `0.25` | celui d'`occupation.py` (`0.35`) |
 | `consecutive_frames` | `3` | `3` |
+| `model` | `models/yolo_v2.pt` | `models/yolo_v2.pt` (relatif à `iot/` ; un export NCNN ou TFLite marche aussi, voir [Étape 5](#étape-5--export-pour-le-raspberry-pi-sprint-7)) |
 
 Lu par `occupation_config.py` (`load_config()`). Une valeur invalide ou un nom inconnu provoque une erreur. La ligne de commande d'`occupation.py` ne lit pas ce fichier : elle garde ses propres options.
 
@@ -337,6 +339,8 @@ iot/
 ├── smoothing.py          # S5 : lissage, changements validés après 3 images
 ├── test_smoothing.py     # S5 : tests du lissage et des réglages
 ├── tune_thresholds.py    # S5 : comparaison des seuils sur la validation
+├── exporter_modele.py    # S7 : export NCNN / TFLite pour le Pi, vérification sur la validation
+├── exports/              # S7 : modèles exportés — NON versionné, régénérable
 ├── demo_smoothing.py     # S5 : séquence bruitée, envoi MQTT avec --publish
 ├── detecteur.py          # caméra + YOLO              (à venir)
 ├── mqtt_client.py        # S6 : envoi MQTT (TLS, changements, file locale, statut)
@@ -529,3 +533,59 @@ Tests (sans broker, un faux client remplace paho) :
 ```bash
 python -m unittest test_mqtt_client test_offline_queue test_pi_status -v
 ```
+
+## Étape 5 — Export pour le Raspberry Pi (sprint 7)
+
+Le Pi n'a pas de GPU : on y fait tourner le modèle dans un format fait pour les processeurs ARM. **NCNN** est le format recommandé par Ultralytics pour le Raspberry Pi ; **TFLite** est proposé en option. Le modèle exporté est `models/yolo_v2.pt` (YOLO11n, une classe `voiture`), sans réentraînement.
+
+```bash
+python iot/exporter_modele.py                    # NCNN float32 -> iot/exports/yolo_v2_ncnn_model/
+python iot/exporter_modele.py --half             # NCNN float16 -> iot/exports/yolo_v2_fp16_ncnn_model/
+python iot/exporter_modele.py --format tflite    # TFLite float32 -> iot/exports/yolo_v2_float32.tflite
+python iot/exporter_modele.py --verifier         # compare le .pt et les exports présents (validation)
+```
+
+| Option | Rôle |
+|---|---|
+| `--model` | poids à exporter (défaut `models/yolo_v2.pt`) |
+| `--format` | `ncnn` (défaut) ou `tflite` |
+| `--imgsz` | taille d'entrée, multiple de 32 (défaut 640, celle de l'entraînement) |
+| `--half` | poids en float16 : fichier deux fois plus petit |
+| `--int8` | TFLite seulement : quantification int8, calibrée sur les images d'**entraînement** (jamais la validation). Pas encore mesurée. |
+| `--sortie` | dossier des exports (défaut `iot/exports/`) |
+| `--verifier` | n'exporte pas : précision, rappel, F1 et temps par image sur la validation |
+
+- **Fichiers non versionnés** : les exports vont dans `iot/exports/`, ignoré par Git (`iot/.gitignore`), et se régénèrent avec les commandes ci-dessus. Rien n'est écrit dans `iot/models/` : le `.pt` est copié dans un dossier temporaire le temps de l'export.
+- **Paquets d'export** : `ncnn`, `pnnx` et `onnx` pour NCNN ; `tensorflow` et `onnx2tf` pour TFLite. Ultralytics les installe au premier export, et ils ne servent que sur le PC qui exporte. Le premier export TFLite prend une dizaine de minutes (installation et conversion), les suivants environ une minute.
+
+### Résultats sur la validation (26 décembre 2026)
+
+89 images, 585 voitures, seuil de confiance 0.40 (`occupation_config.json`), une détection est juste si IoU ≥ 0,5. Temps : médiane d'une prédiction complète (pré-traitement, modèle, post-traitement) sur le **CPU du PC** (Intel Core i7-13620H), après 3 images de chauffe.
+
+| Modèle | Taille | Justes | Fausses | Manquées | Précision | Rappel | F1 | ms/image (PC) |
+|---|---|---|---|---|---|---|---|---|
+| `yolo_v2.pt` (PyTorch) | 5,5 Mo | 579 | 10 | 6 | 0.983 | 0.990 | 0.9864 | 109 |
+| **`yolo_v2_ncnn_model`** (NCNN float32) | 10,6 Mo | 579 | 11 | 6 | 0.981 | 0.990 | 0.9855 | 150 |
+| `yolo_v2_fp16_ncnn_model` (NCNN float16) | 5,4 Mo | 579 | 11 | 6 | 0.981 | 0.990 | 0.9855 | 158 |
+| `yolo_v2_float32.tflite` (TFLite) | 10,7 Mo | 579 | 11 | 6 | 0.981 | 0.990 | 0.9855 | 243 |
+
+- **Les exports détectent comme le `.pt`** : mêmes voitures trouvées et manquées. Ils ont une seule fausse détection de plus, sur une photo aérienne CARPK.
+- **Sur les 34 photos de la maquette, les 38 images synthétiques et les 10 photos de voitures miniatures**, les quatre modèles donnent exactement les mêmes résultats.
+- **Origine de l'écart** : les scores ne bougent que de quelques centièmes, parce que les modèles exportés prennent une image carrée fixe de 640 × 640 alors que le `.pt` ne complète l'image que jusqu'à un multiple de 32.
+- **NCNN float16** donne les mêmes résultats que float32 pour un fichier deux fois plus petit.
+- **Les temps du PC ne disent rien du Pi** : sur un processeur x86, PyTorch est très optimisé et traite en plus une image plus petite (640 × 480 au lieu de 640 × 640). NCNN est optimisé pour les processeurs ARM : c'est sur le Pi qu'il doit être plus rapide.
+
+### Utiliser le modèle exporté
+
+- **Le chemin du modèle est dans `occupation_config.json`** (clé `model`, relative à `iot/`), lu par `occupation_config.py` : `load_config().model_path()`. La valeur reste `models/yolo_v2.pt` ; sur le Pi, mettre par exemple `"model": "exports/yolo_v2_ncnn_model"`. Ultralytics charge de la même façon un `.pt`, un dossier `…_ncnn_model` ou un `.tflite` : `YOLO(str(chemin), task="detect")`.
+- **La ligne de commande d'`occupation.py`** accepte aussi un modèle exporté : `python iot/occupation.py --image photo.jpg --layout places.json --model iot/exports/yolo_v2_ncnn_model`.
+- **Sur le Pi**, il suffit de `pip install ultralytics ncnn` et de copier le dossier `yolo_v2_ncnn_model/` ; ni `pnnx`, ni `onnx`, ni `tensorflow`.
+
+### Reste à mesurer sur le vrai Raspberry Pi
+
+Pas de Pi disponible pour l'instant (câble de la caméra cassé) : tout ce qui précède est mesuré sur PC. Tâche d'Eya au sprint 7 (optimisation) :
+
+- **Temps par image** sur le Pi pour NCNN float32 et float16, et TFLite. Objectif : **moins d'une seconde par image**.
+- **Si c'est trop lent** : `--imgsz 480` ou `320` (moins de calculs, mais à revérifier sur la validation : les voitures de la maquette sont petites), et fréquence d'analyse.
+- **Température et fréquence** pendant une longue série d'images (statut du Pi, `pi_status.py`).
+- **`--int8`** (TFLite), seulement si float16 ne suffit pas.
