@@ -120,6 +120,7 @@ def test_default_config_is_the_one_of_occupation(tmp_path):
     assert config.confidence_threshold == occupation.DEFAULT_CONFIDENCE_THRESHOLD
     assert config.overlap_threshold == occupation.DEFAULT_OVERLAP_THRESHOLD
     assert config.consecutive_frames == 3
+    assert config.model == "models/yolo_v2.pt"
 
 
 def test_partial_config_keeps_the_other_defaults(tmp_path):
@@ -130,7 +131,7 @@ def test_partial_config_keeps_the_other_defaults(tmp_path):
 
 @pytest.mark.parametrize("data", [
     {"confidence_threshold": 1.5}, {"overlap_threshold": "0.3"}, {"consecutive_frames": 0},
-    {"confidence_treshold": 0.5}, [0.4, 0.35, 3],
+    {"confidence_treshold": 0.5}, [0.4, 0.35, 3], {"model": ""}, {"model": 3},
 ])
 def test_invalid_config_is_rejected(tmp_path, data):
     path = tmp_path / "config.json"
@@ -141,3 +142,19 @@ def test_invalid_config_is_rejected(tmp_path, data):
 
 def test_versioned_config_is_valid():
     load_config()
+
+
+def test_the_model_path_is_relative_to_iot_not_to_the_current_folder(tmp_path):
+    iot = Path(occupation.__file__).resolve().parent
+    assert OccupationConfig().model_path() == iot / "models" / "yolo_v2.pt"
+    ncnn = OccupationConfig(model="exports/yolo_v2_ncnn_model")
+    assert ncnn.model_path() == iot / "exports" / "yolo_v2_ncnn_model"
+    assert ncnn.model_path(tmp_path) == tmp_path / "exports" / "yolo_v2_ncnn_model"
+    absolute = tmp_path / "pi" / "yolo_v2_fp16_ncnn_model"
+    assert OccupationConfig(model=str(absolute)).model_path() == absolute
+
+
+def test_the_model_can_be_set_in_the_file(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"model": "exports/yolo_v2_ncnn_model"}), encoding="utf-8")
+    assert load_config(path).model == "exports/yolo_v2_ncnn_model"
