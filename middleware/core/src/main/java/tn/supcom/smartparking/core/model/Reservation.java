@@ -42,4 +42,10 @@ public record Reservation(String id, String userId, String spotId, ReservationSt
     public Reservation withState(ReservationState newState) {
         return new Reservation(id, userId, spotId, newState, createdAt, expiresAt, start, end, amount, currency, payment);
     }
+
+    /** The car arrived on the spot at {@code arrival}: state "in_progress" (contract §2.8). */
+    public Reservation withArrival(Instant arrival) {
+        return new Reservation(id, userId, spotId, ReservationState.IN_PROGRESS, createdAt, expiresAt, arrival, end,
+                amount, currency, payment);
+    }
 }
