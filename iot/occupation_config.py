@@ -4,6 +4,8 @@ Sprint 5 — Réglages du calcul de l'occupation, lus dans un seul fichier : occ
     confidence_threshold   confiance minimale d'une détection YOLO (0 à 1)
     overlap_threshold      recouvrement boîte / place à partir duquel la place est occupée (0 à 1)
     consecutive_frames     images identiques de suite pour valider un changement (entier >= 1)
+    model                  modèle YOLO à charger, relatif à iot/ : un .pt, un dossier NCNN
+                           (…_ncnn_model, recommandé sur le Pi) ou un .tflite (sprint 7)
 
 Fichier absent ou réglage absent : valeur par défaut. Les deux seuils par défaut sont ceux
 d'occupation.py (importés, pas recopiés). Une valeur invalide ou un nom inconnu (faute de frappe)
@@ -18,8 +20,10 @@ from pathlib import Path
 
 from occupation import DEFAULT_CONFIDENCE_THRESHOLD, DEFAULT_OVERLAP_THRESHOLD
 
-CONFIG_PATH = Path(__file__).resolve().parent / "occupation_config.json"
+IOT_DIR = Path(__file__).resolve().parent
+CONFIG_PATH = IOT_DIR / "occupation_config.json"
 DEFAULT_CONSECUTIVE_FRAMES = 3
+DEFAULT_MODEL = "models/yolo_v2.pt"
 
 
 @dataclass(frozen=True)
@@ -27,6 +31,7 @@ class OccupationConfig:
     confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD
     overlap_threshold: float = DEFAULT_OVERLAP_THRESHOLD
     consecutive_frames: int = DEFAULT_CONSECUTIVE_FRAMES
+    model: str = DEFAULT_MODEL
 
     def __post_init__(self):
         for name in ("confidence_threshold", "overlap_threshold"):
@@ -37,6 +42,13 @@ class OccupationConfig:
         frames = self.consecutive_frames
         if isinstance(frames, bool) or not isinstance(frames, int) or frames < 1:
             raise ValueError(f"consecutive_frames doit être un entier >= 1, reçu {frames!r}")
+        if not isinstance(self.model, str) or not self.model.strip():
+            raise ValueError(f"model doit être un chemin non vide, reçu {self.model!r}")
+
+    def model_path(self, base: str | Path = IOT_DIR) -> Path:
+        """Chemin du modèle : tel quel s'il est absolu, sinon relatif à iot/ (pas au dossier courant)."""
+        path = Path(self.model)
+        return path if path.is_absolute() else Path(base) / path
 
 
 def load_config(path: str | Path = CONFIG_PATH) -> OccupationConfig:
