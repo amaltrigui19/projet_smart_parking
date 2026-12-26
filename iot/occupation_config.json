@@ -1,5 +1,6 @@
 {
   "confidence_threshold": 0.40,
   "overlap_threshold": 0.25,
-  "consecutive_frames": 3
+  "consecutive_frames": 3,
+  "model": "models/yolo_v2.pt"
 }
