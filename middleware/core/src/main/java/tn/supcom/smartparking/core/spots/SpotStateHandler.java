@@ -22,6 +22,7 @@ import tn.supcom.smartparking.core.model.Spot;
 import tn.supcom.smartparking.core.model.SpotState;
 import tn.supcom.smartparking.core.mqtt.MqttMessageHandler;
 import tn.supcom.smartparking.core.persistence.SpotRepository;
+import tn.supcom.smartparking.core.reservations.ReservationManager;
 
 /**
  * MQTT topic {@code parking/<id>/spots/<spot>} (contract §5.1): occupancy state of one spot, sent by the Pi
@@ -36,6 +37,8 @@ import tn.supcom.smartparking.core.persistence.SpotRepository;
  *   <li>Same state as the one stored (retained message sent again at each reconnection, QoS 1 duplicate):
  *       nothing is written nor pushed, and the stored {@code since} is kept (overstay rule).</li>
  *   <li>Invalid message or unknown spot: logged and dropped, the next messages are still read.</li>
+ *   <li>{@code occupied} on a spot with an active reservation: the reservation becomes "in_progress"
+ *       ({@link ReservationManager#arrive}, PROVISOIRE: we assume the car is the one of the driver).</li>
  * </ul>
  */
 @ApplicationScoped
@@ -53,6 +56,9 @@ public class SpotStateHandler implements MqttMessageHandler {
     SpotRepository spotRepository;
 
     @Inject
+    ReservationManager reservations;
+
+    @Inject
     ParkingSettings settings;
 
     private Clock clock = Clock.systemUTC();
@@ -63,9 +69,11 @@ public class SpotStateHandler implements MqttMessageHandler {
     }
 
     /** For unit tests: no CDI. */
-    SpotStateHandler(SpotManager manager, SpotRepository spots, String parkingId, Clock clock) {
+    SpotStateHandler(SpotManager manager, SpotRepository spots, ReservationManager reservations,
+                     String parkingId, Clock clock) {
         this.manager = manager;
         this.spotRepository = spots;
+        this.reservations = reservations;
         this.parkingId = parkingId;
         this.clock = clock;
     }
@@ -124,6 +132,9 @@ public class SpotStateHandler implements MqttMessageHandler {
             return Outcome.UNCHANGED;
         }
         manager.updateState(spot, state, since);
+        if (state == SpotState.OCCUPIED) {
+            reservations.arrive(spot, since);
+        }
         return Outcome.UPDATED;
     }
 

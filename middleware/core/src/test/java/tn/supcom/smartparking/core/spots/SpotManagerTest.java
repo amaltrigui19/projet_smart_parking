@@ -70,6 +70,28 @@ class SpotManagerTest {
     }
 
     @Test
+    void aReservedSpotIsShownReservedSinceTheBooking() {
+        assertEquals(NOW.minusSeconds(120), manager.get("B3").since());
+        assertEquals(NOW.minusSeconds(120), manager.list().get(2).since());
+    }
+
+    @Test
+    void aFreeSpotWithAReservationInProgressIsShownFree() {
+        // The car came (in_progress) then left: "completed" is sprint 7, the spot must not stay "reserved"
+        reservations.open.add(Reservation.create("u_6543a1f0aabbccddeeff0022", "A1", NOW.minusSeconds(600), 15)
+                .withArrival(NOW.minusSeconds(300)));
+        assertEquals(SpotState.FREE, manager.get("A1").state());
+        assertEquals(SpotState.FREE, manager.list().get(0).state());
+    }
+
+    @Test
+    void publishPushesTheDisplayedState() {
+        SpotView v = manager.publish("B3");
+        assertEquals(SpotState.RESERVED, v.state());
+        assertEquals(List.of(new SpotStateChanged("B3", SpotState.RESERVED, NOW.minusSeconds(120))), sent);
+    }
+
+    @Test
     void summaryCountsEachState() {
         SpotsSummary s = SpotsSummary.of(manager.list());
         assertEquals(4, s.total());

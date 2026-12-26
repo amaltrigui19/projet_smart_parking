@@ -24,8 +24,9 @@ import tn.supcom.smartparking.core.model.Spot;
 import tn.supcom.smartparking.core.model.SpotState;
 import tn.supcom.smartparking.core.model.SpotType;
 import tn.supcom.smartparking.core.persistence.ParkingRepository;
-import tn.supcom.smartparking.core.persistence.ReservationRepository;
 import tn.supcom.smartparking.core.persistence.SpotRepository;
+import tn.supcom.smartparking.core.reservations.InMemoryReservationRepository;
+import tn.supcom.smartparking.core.reservations.ReservationManager;
 
 /** MQTT spot states (contract §5.1) with a real SpotManager on in-memory repositories: no broker, no MongoDB. */
 class SpotStateHandlerTest {
@@ -35,7 +36,8 @@ class SpotStateHandlerTest {
     private static final List<Point> SQUARE = List.of(new Point(0, 0), new Point(10, 0), new Point(10, 10));
 
     private final InMemorySpots spots = new InMemorySpots();
-    private final InMemoryReservations reservations = new InMemoryReservations();
+    private final InMemoryReservationRepository reservations = new InMemoryReservationRepository();
+    private Reservation onB3;
     private final List<SpotStateChanged> sent = new ArrayList<>();
     private SpotStateHandler handler;
 
@@ -44,10 +46,11 @@ class SpotStateHandlerTest {
         spots.save(spot("A3", "P1", SpotState.FREE, EARLIER));
         spots.save(spot("B3", "P1", SpotState.FREE, EARLIER));
         spots.save(spot("Z9", "P2", SpotState.FREE, EARLIER));
-        reservations.open.add(Reservation.create("u_6543a1f0aabbccddeeff0011", "B3", NOW.minusSeconds(120), 15));
+        onB3 = reservations.create(Reservation.create("u_6543a1f0aabbccddeeff0011", "B3", NOW.minusSeconds(120), 15));
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         SpotManager manager = new SpotManager(spots, reservations, new NoParkings(), "P1", clock, sent::add);
-        handler = new SpotStateHandler(manager, spots, "P1", clock);
+        ReservationManager reservationManager = new ReservationManager(reservations, null, manager, 15, clock);
+        handler = new SpotStateHandler(manager, spots, reservationManager, "P1", clock);
     }
 
     private static Spot spot(String id, String parking, SpotState state, Instant since) {
@@ -106,6 +109,34 @@ class SpotStateHandlerTest {
 
         assertEquals(SpotState.FREE, spots.findById("B3").orElseThrow().state());     // stored: physical state
         assertEquals(SpotState.RESERVED, sent.get(0).state());                          // displayed: reserved
+    }
+
+    @Test
+    void arrivalOnAReservedSpotStartsTheReservation() {
+        receive("B3", "{\"spot\":\"B3\",\"state\":\"occupied\",\"since\":\"2026-12-01T09:59:30Z\"}");
+
+        Reservation started = reservations.findById(onB3.id()).orElseThrow();
+        assertEquals(ReservationState.IN_PROGRESS, started.state());
+        assertEquals(Instant.parse("2026-12-01T09:59:30Z"), started.start());   // start = since of the message
+        assertEquals(List.of(new SpotStateChanged("B3", SpotState.OCCUPIED, Instant.parse("2026-12-01T09:59:30Z"))),
+                sent);
+    }
+
+    @Test
+    void arrivalWithoutReservationChangesNoReservation() {
+        receive("A3", "{\"spot\":\"A3\",\"state\":\"occupied\",\"since\":\"2026-12-01T09:58:00Z\"}");
+
+        assertEquals(0, reservations.updates);
+        assertEquals(ReservationState.ACTIVE, reservations.findById(onB3.id()).orElseThrow().state());
+    }
+
+    @Test
+    void freeMessageDoesNotTouchTheReservation() {
+        spots.save(spot("B3", "P1", SpotState.OCCUPIED, EARLIER));
+        receive("B3", "{\"spot\":\"B3\",\"state\":\"free\",\"since\":\"2026-12-01T09:59:00Z\"}");
+
+        assertEquals(0, reservations.updates);
+        assertEquals(ReservationState.ACTIVE, reservations.findById(onB3.id()).orElseThrow().state());
     }
 
     @Test
@@ -207,42 +238,4 @@ class SpotStateHandlerTest {
         }
     }
 
-    private static final class InMemoryReservations implements ReservationRepository {
-        private final List<Reservation> open = new ArrayList<>();
-
-        @Override
-        public Reservation create(Reservation reservation) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public Optional<Reservation> findById(String id) {
-            return Optional.empty();
-        }
-
-        @Override
-        public List<Reservation> list(String userId, ReservationState state, int limit) {
-            return List.of();
-        }
-
-        @Override
-        public Optional<Reservation> findOpenByUser(String userId) {
-            return open.stream().filter(r -> r.userId().equals(userId)).findFirst();
-        }
-
-        @Override
-        public Optional<Reservation> findOpenBySpot(String spotId) {
-            return open.stream().filter(r -> r.spotId().equals(spotId)).findFirst();
-        }
-
-        @Override
-        public List<Reservation> findOpen() {
-            return List.copyOf(open);
-        }
-
-        @Override
-        public boolean update(Reservation reservation, ReservationState expectedState) {
-            return false;
-        }
-    }
 }

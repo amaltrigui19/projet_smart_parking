@@ -7,15 +7,16 @@ import jakarta.inject.Inject;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.function.Consumer;
 import tn.supcom.smartparking.core.config.ParkingSettings;
 import tn.supcom.smartparking.core.exception.InvalidRequestException;
 import tn.supcom.smartparking.core.exception.NotFoundException;
 import tn.supcom.smartparking.core.model.Parking;
 import tn.supcom.smartparking.core.model.Reservation;
+import tn.supcom.smartparking.core.model.ReservationState;
 import tn.supcom.smartparking.core.model.Spot;
 import tn.supcom.smartparking.core.model.SpotState;
 import tn.supcom.smartparking.core.persistence.ParkingRepository;
@@ -72,11 +73,11 @@ public class SpotManager {
 
     /** GET /api/spots: every spot of the parking, sorted by id. */
     public List<SpotView> list() {
-        Set<String> reserved = reservedSpotIds();
+        Map<String, Reservation> active = activeReservationsBySpot();
         Instant now = clock.instant();
         List<SpotView> views = new ArrayList<>();
         for (Spot s : spotRepository.findByParking(parkingId)) {
-            views.add(view(s, reserved.contains(s.id()), now));
+            views.add(view(s, active.get(s.id()), now));
         }
         return views;
     }
@@ -91,7 +92,17 @@ public class SpotManager {
     /** GET /api/spots/{id}. */
     public SpotView get(String id) {
         Spot spot = find(id);
-        return view(spot, reservationRepository.findOpenBySpot(id).isPresent(), clock.instant());
+        return view(spot, activeReservation(id), clock.instant());
+    }
+
+    /**
+     * Pushes the displayed state of a spot to the WebSocket clients, after a change that the Pi does not see:
+     * a reservation created ("reserved") or cancelled ("free" again). Called by the reservation manager.
+     */
+    public SpotView publish(String id) {
+        SpotView view = get(id);
+        notifier.accept(new SpotStateChanged(view.id(), view.state(), view.since()));
+        return view;
     }
 
     /**
@@ -118,19 +129,37 @@ public class SpotManager {
                 .orElseThrow(() -> new NotFoundException("Place inconnue : " + id));
     }
 
-    private Set<String> reservedSpotIds() {
-        Set<String> ids = new HashSet<>();
+    /**
+     * Only "active" reservations make a spot "reserved" (contract §2.6: "a free spot with an active
+     * reservation"). An "in_progress" one means the car came: once the spot is free again it is shown free,
+     * even before the reservation is closed (completed: sprint 7).
+     */
+    private Map<String, Reservation> activeReservationsBySpot() {
+        Map<String, Reservation> bySpot = new HashMap<>();
         for (Reservation r : reservationRepository.findOpen()) {
-            ids.add(r.spotId());
+            if (r.state() == ReservationState.ACTIVE) {
+                bySpot.put(r.spotId(), r);
+            }
         }
-        return ids;
+        return bySpot;
     }
 
-    /** Displayed state and overdue flag of a spot at instant {@code now}. */
-    static SpotView view(Spot s, boolean hasOpenReservation, Instant now) {
-        SpotState state = s.state() == SpotState.FREE && hasOpenReservation ? SpotState.RESERVED : s.state();
+    private Reservation activeReservation(String spotId) {
+        return reservationRepository.findOpenBySpot(spotId)
+                .filter(r -> r.state() == ReservationState.ACTIVE)
+                .orElse(null);
+    }
+
+    /**
+     * Displayed state and overdue flag of a spot at instant {@code now}. A reserved spot is shown "reserved"
+     * since the creation of its reservation (example of contract §2.6).
+     */
+    static SpotView view(Spot s, Reservation activeReservation, Instant now) {
+        boolean reserved = s.state() == SpotState.FREE && activeReservation != null;
+        SpotState state = reserved ? SpotState.RESERVED : s.state();
+        Instant since = reserved ? activeReservation.createdAt() : s.since();
         boolean overdue = s.state() == SpotState.OCCUPIED && s.since() != null
                 && s.since().plusSeconds(60L * s.maxDurationMin()).isBefore(now);
-        return new SpotView(s.id(), s.type(), state, s.since(), s.maxDurationMin(), overdue);
+        return new SpotView(s.id(), s.type(), state, since, s.maxDurationMin(), overdue);
     }
 }
